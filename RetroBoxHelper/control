@@ -1,0 +1,9 @@
+Package: com.retrobox.helper
+Name: RetroBox Helper
+Version: 1.0
+Architecture: iphoneos-arm
+Description: Core helper module for RetroBox iOS
+Maintainer: RetroBox iOS
+Author: RetroBox iOS
+Section: Tweaks
+Depends: mobilesubstrate
