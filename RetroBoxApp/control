@@ -1,0 +1,9 @@
+Package: com.retrobox.ios
+Name: RetroBox iOS
+Version: 1.0
+Architecture: iphoneos-arm
+Description: Classic iOS app and game catalog
+Maintainer: RetroBox iOS
+Author: RetroBox iOS
+Section: Utilities
+Depends: com.retrobox.helper
