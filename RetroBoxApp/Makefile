@@ -1,0 +1,13 @@
+TARGET := iphone:clang:9.3:6.0
+ARCHS = armv7 arm64
+_THEOS_PLATFORM_DPKG_DEB_COMPRESSION = gzip
+
+include $(THEOS)/makefiles/common.mk
+
+APPLICATION_NAME = RetroBoxApp
+RetroBoxApp_FILES = main.m RBAppDelegate.m RBStoreData.m RBArchiveClient.m RBInstaller.m RBDownloadManager.m RBAppCell.m RBFeaturedViewController.m RBSearchViewController.m RBAppDetailViewController.m RBDownloadsViewController.m
+RetroBoxApp_FRAMEWORKS = UIKit Foundation QuartzCore MobileCoreServices
+RetroBoxApp_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+RetroBoxApp_CODESIGN_FLAGS = -Sentitlements.plist
+
+include $(THEOS_MAKE_PATH)/application.mk
