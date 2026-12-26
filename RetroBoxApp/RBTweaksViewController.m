@@ -16,6 +16,9 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Твики";
+    if ([self respondsToSelector:@selector(setEdgesForExtendedLayout:)]) {
+        self.edgesForExtendedLayout = UIRectEdgeNone;
+    }
     self.allTweaks = [[RBArchiveClient sharedClient] cachedTweaks];
     [self buildCategories];
 
