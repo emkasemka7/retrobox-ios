@@ -5,7 +5,7 @@ _THEOS_PLATFORM_DPKG_DEB_COMPRESSION = gzip
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = RetroBoxHelper
-RetroBoxHelper_FILES = Tweak.xm
-RetroBoxHelper_CFLAGS = -fobjc-arc -fno-exceptions
+RetroBoxHelper_FILES = Tweak.x
+RetroBoxHelper_CFLAGS = -fobjc-arc
 
 include $(THEOS_MAKE_PATH)/tweak.mk
