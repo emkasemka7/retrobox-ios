@@ -101,6 +101,13 @@ jobs:
           '
           fi
 
+      - name: Generate iOS 6 textures and build catalogs
+        run: |
+          python3 scripts/generate_ios6_textures.py
+          mkdir -p _site/debs
+          python3 scripts/build_catalog.py || echo "catalog.json warning"
+          python3 scripts/build_tweaks_catalog.py || echo "tweaks.json warning"
+
       - name: Build RetroBoxHelper and RetroBoxApp (.deb)
         run: |
           python3 -c '
