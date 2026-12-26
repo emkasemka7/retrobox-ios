@@ -1,4 +1,4 @@
-TARGET := iphone:clang:9.3:6.0
+TARGET := iphone:clang:10.3:6.0
 ARCHS = armv7 arm64
 _THEOS_PLATFORM_DPKG_DEB_COMPRESSION = gzip
 
