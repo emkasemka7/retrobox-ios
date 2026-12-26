@@ -1,0 +1,9 @@
+Package: com.retrobox.family
+Name: RetroBox Family
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: Lightweight parental control & screen time tweak for iOS 6-10
+Maintainer: RetroBox iOS
+Author: RetroBox iOS
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
