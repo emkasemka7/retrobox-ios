@@ -3,6 +3,12 @@
 #import "RBFeaturedViewController.h"
 #import "RBSearchViewController.h"
 #import "RBDownloadsViewController.h"
+#import "RBThemeManager.h"
+#import "RBSettingsViewController.h"
+
+@interface RBAppDelegate ()
+@property (nonatomic, strong) UITabBarController *tabController;
+@end
 
 @implementation RBAppDelegate
 
@@ -20,13 +26,25 @@
     RBDownloadsViewController *dlVC = [[RBDownloadsViewController alloc] initWithStyle:UITableViewStyleGrouped];
     UINavigationController *dlNav = [[UINavigationController alloc] initWithRootViewController:dlVC];
     dlNav.tabBarItem = [[UITabBarItem alloc] initWithTabBarSystemItem:UITabBarSystemItemDownloads tag:2];
+    RBSettingsViewController *settingsVC = [[RBSettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
+    UINavigationController *settingsNav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
+    UIImage *gearIcon = [[RBThemeManager sharedManager] settingsTabBarIcon];
+    settingsNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"Настройки" image:gearIcon tag:3];
 
     UITabBarController *tabs = [[UITabBarController alloc] init];
     tabs.viewControllers = @[
         featuredNav,
         searchNav,
-        dlNav
+        dlNav,
+        settingsNav
     ];
+    self.tabController = tabs;
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(applyThemeToBars)
+                                                 name:RBThemeDidChangeNotification
+                                               object:nil];
+    [self applyThemeToBars];
 
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
@@ -36,6 +54,20 @@
     }
 
     return YES;
+}
+
+- (void)applyThemeToBars {
+    RBThemeManager *tm = [RBThemeManager sharedManager];
+    [tm applyToTabBar:self.tabController.tabBar];
+    for (UIViewController *vc in self.tabController.viewControllers) {
+        if ([vc isKindOfClass:[UINavigationController class]]) {
+            [tm applyToNavigationBar:((UINavigationController *)vc).navigationBar];
+        }
+    }
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)promptBetaCode {
