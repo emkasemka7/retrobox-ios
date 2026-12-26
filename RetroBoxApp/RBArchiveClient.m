@@ -1,4 +1,5 @@
 #import "RBArchiveClient.h"
+#import "RBThemeManager.h"
 
 @interface RBArchiveClient ()
 @property (nonatomic, strong) NSCache *iconCache;
@@ -31,6 +32,56 @@
 
 - (NSDictionary *)helperHeadersForPath:(NSString *)path {
     return @{};
+}
+
+- (void)clearIconCache {
+    [self.iconCache removeAllObjects];
+    [[NSURLCache sharedURLCache] removeAllCachedResponses];
+}
+
+- (BOOL)isCollectionItem:(NSDictionary *)doc {
+    if (![doc isKindOfClass:[NSDictionary class]]) {
+        return NO;
+    }
+    NSString *title = [[doc[@"title"] description] lowercaseString] ?: @"";
+    NSString *ident = [[doc[@"identifier"] description] lowercaseString] ?: @"";
+    NSString *haystack = [NSString stringWithFormat:@"%@ %@", title, ident];
+
+    NSArray *markers = @[
+        @"collection", @"pack", @"bundle", @"compilation",
+        @"mega", @"dump", @"games", @"apps", @"archive",
+        @"various", @"set", @"lot", @"all-"
+    ];
+    for (NSString *m in markers) {
+        if ([haystack rangeOfString:m].location != NSNotFound) {
+            return YES;
+        }
+    }
+
+    // Large item size (> 1.5 GB) usually indicates a multi-app pack/dump
+    long long sizeBytes = [[doc[@"item_size"] description] longLongValue];
+    if (sizeBytes >= 1500000000LL) {
+        return YES;
+    }
+    return NO;
+}
+
+- (BOOL)isExcludedNonIOSItem:(NSDictionary *)doc {
+    NSString *title = [[doc[@"title"] description] lowercaseString] ?: @"";
+    NSString *ident = [[doc[@"identifier"] description] lowercaseString] ?: @"";
+    NSString *haystack = [NSString stringWithFormat:@"%@ %@", title, ident];
+
+    NSArray *bad = @[
+        @"apk", @"android", @"symbian", @"j2me",
+        @"blackberry", @"windows phone", @"wp7", @"wp8",
+        @".sis", @".xap", @".jar", @".exe"
+    ];
+    for (NSString *b in bad) {
+        if ([haystack rangeOfString:b].location != NSNotFound) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 - (NSString *)urlEncode:(NSString *)str {
@@ -69,11 +120,14 @@
         }
         return;
     }
+BOOL strict = [RBThemeManager sharedManager].strictIOSOnly;
+NSString *excludeClause = strict ? @" AND NOT (apk OR android OR symbian OR j2me OR java OR xap)" : @"";
 
     NSString *q = [NSString stringWithFormat:
-        @"(title:(%@) OR identifier:(%@)) AND (collection:ipaarchive OR collection:phonesoftware) AND mediatype:software",
+        @"(title:(%@) OR identifier:(%@)) AND (collection:ipaarchive OR collection:phonesoftware) AND mediatype:software%@",
         trimmed,
-        trimmed
+        trimmed,
+        excludeClause
     ];
 
     NSString *urlStr = [NSString stringWithFormat:
@@ -84,7 +138,7 @@
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:20.0];
-    [req setValue:@"RetroBox-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"RetroBox-iOS/1.1" forHTTPHeaderField:@"User-Agent"];
 
     [NSURLConnection sendAsynchronousRequest:req
                                        queue:[NSOperationQueue mainQueue]
@@ -109,6 +163,16 @@
         if (![docs isKindOfClass:[NSArray class]]) {
             docs = @[];
         }
+
+if (strict) {
+NSMutableArray *filtered = [NSMutableArray array];
+for (NSDictionary *doc in docs) {
+if (![self isExcludedNonIOSItem:doc]) {
+[filtered addObject:doc];
+}
+}
+docs = filtered;
+}
         if (completion) {
             completion(docs, nil);
         }
@@ -132,7 +196,7 @@
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:25.0];
-    [req setValue:@"RetroBox-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"RetroBox-iOS/1.1" forHTTPHeaderField:@"User-Agent"];
 
     [NSURLConnection sendAsynchronousRequest:req
                                        queue:[NSOperationQueue mainQueue]
