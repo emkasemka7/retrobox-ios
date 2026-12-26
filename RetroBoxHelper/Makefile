@@ -6,7 +6,6 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = RetroBoxHelper
 RetroBoxHelper_FILES = Tweak.xm
-RetroBoxHelper_LIBRARIES = c++
-RetroBoxHelper_CFLAGS = -fobjc-arc
+RetroBoxHelper_CFLAGS = -fobjc-arc -fno-exceptions
 
 include $(THEOS_MAKE_PATH)/tweak.mk
