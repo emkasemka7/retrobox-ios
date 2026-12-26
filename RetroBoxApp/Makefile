@@ -7,6 +7,7 @@ include $(THEOS)/makefiles/common.mk
 APPLICATION_NAME = RetroBoxApp
 RetroBoxApp_FILES = main.m RBAppDelegate.m RBStoreData.m RBArchiveClient.m RBInstaller.m RBDownloadManager.m RBAppCell.m RBFeaturedViewController.m RBSearchViewController.m RBAppDetailViewController.m RBDownloadsViewController.m
 RetroBoxApp_FRAMEWORKS = UIKit Foundation QuartzCore MobileCoreServices
+RetroBoxApp_LIBRARIES = c++abi
 RetroBoxApp_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 RetroBoxApp_CODESIGN_FLAGS = -Sentitlements.plist
 
