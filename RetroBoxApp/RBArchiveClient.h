@@ -7,6 +7,9 @@
 - (BOOL)isHelperActive;
 - (NSDictionary *)helperHeadersForPath:(NSString *)path;
 
+- (void)clearIconCache;
+- (BOOL)isCollectionItem:(NSDictionary *)doc;
+
 - (void)searchArchiveWithQuery:(NSString *)query
                     completion:(void (^)(NSArray *items, NSError *error))completion;
 
