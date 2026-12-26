@@ -5,7 +5,7 @@ _THEOS_PLATFORM_DPKG_DEB_COMPRESSION = gzip
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = RetroBoxApp
-RetroBoxApp_FILES = main.m RBAppDelegate.m RBThemeManager.m RBStoreData.m RBArchiveClient.m RBInstaller.m RBDownloadManager.m RBAppCell.m RBFeaturedViewController.m RBSearchViewController.m RBAppDetailViewController.m RBDownloadsViewController.m RBSettingsViewController.m
+RetroBoxApp_FILES = main.m RBAppDelegate.m RBThemeManager.m RBStoreData.m RBArchiveClient.m RBInstaller.m RBDownloadManager.m RBAppCell.m RBFeaturedViewController.m RBSearchViewController.m RBTweaksViewController.m RBAppDetailViewController.m RBDownloadsViewController.m RBSettingsViewController.m
 RetroBoxApp_FRAMEWORKS = UIKit Foundation QuartzCore CoreGraphics MobileCoreServices
 RetroBoxApp_LIBRARIES = c++abi
 RetroBoxApp_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
