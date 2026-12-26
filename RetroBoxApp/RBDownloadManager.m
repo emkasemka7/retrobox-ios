@@ -1,15 +1,20 @@
 #import "RBDownloadManager.h"
 #import "RBInstaller.h"
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotification";
+NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
 
 @interface RBDownloadManager ()
 @property (nonatomic, strong) NSURLConnection *connection;
 @property (nonatomic, strong) NSFileHandle *fileHandle;
 @property (nonatomic, strong) NSString *localPath;
+@property (nonatomic, assign) BOOL currentIsDeb;
 @property (nonatomic, assign) long long expectedBytes;
 @property (nonatomic, assign) long long receivedBytes;
+@property (nonatomic, assign) CFTimeInterval lastProgressPost;
+@property (nonatomic, strong) NSMutableArray *queueMutable;
 @property (nonatomic, strong) NSMutableArray *historyMutable;
 @property (nonatomic, readwrite) BOOL isBusy;
 @property (nonatomic, readwrite) NSString *currentTitle;
@@ -31,56 +36,111 @@ NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotificatio
 - (instancetype)init {
     self = [super init];
     if (self) {
+        _queueMutable = [NSMutableArray array];
         _historyMutable = [NSMutableArray array];
     }
     return self;
+}
+
+- (NSArray *)queue {
+    return [self.queueMutable copy];
 }
 
 - (NSArray *)history {
     return [self.historyMutable copy];
 }
 
-- (void)notifyUpdate {
+- (void)notifyState {
+    [[NSNotificationCenter defaultCenter] postNotificationName:RBDownloadStateNotification object:self];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RBDownloadProgressNotification object:self];
+}
+
+- (void)notifyProgressThrottled:(BOOL)force {
+    CFTimeInterval now = CACurrentMediaTime();
+    if (!force && (now - self.lastProgressPost) < 0.25) {
+        return;
+    }
+    self.lastProgressPost = now;
     [[NSNotificationCenter defaultCenter] postNotificationName:RBDownloadProgressNotification object:self];
 }
 
 - (void)startDownloadWithTitle:(NSString *)title urlString:(NSString *)urlString {
-    if (self.isBusy) {
-        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Загрузка уже идёт"
-                                                        message:@"Дождитесь окончания текущей установки."
-                                                       delegate:nil
-                                              cancelButtonTitle:@"OK"
-                                              otherButtonTitles:nil];
-        [alert show];
+    [self enqueueDownloadWithTitle:title urlString:urlString isDeb:NO];
+}
+
+- (void)enqueueDownloadWithTitle:(NSString *)title urlString:(NSString *)urlString isDeb:(BOOL)isDeb {
+    if (urlString.length == 0) return;
+    NSDictionary *item = @{
+        @"title": title ?: @"Приложение",
+        @"url": urlString,
+        @"isDeb": @(isDeb)
+    };
+    [self.queueMutable addObject:item];
+    [self notifyState];
+    if (!self.isBusy) {
+        [self startNextIfNeeded];
+    }
+}
+
+- (void)enqueueBatchItems:(NSArray *)items {
+    if (items.count == 0) return;
+    for (NSDictionary *it in items) {
+        NSString *u = it[@"url"];
+        if (u.length == 0) continue;
+        [self.queueMutable addObject:@{
+            @"title": it[@"title"] ?: @"Приложение",
+            @"url": u,
+            @"isDeb": @(NO)
+        }];
+    }
+    [self notifyState];
+    if (!self.isBusy) {
+        [self startNextIfNeeded];
+    }
+}
+
+- (void)startNextIfNeeded {
+    if (self.isBusy) return;
+    if (self.queueMutable.count == 0) {
+        [UIApplication sharedApplication].idleTimerDisabled = NO;
+        [self notifyState];
         return;
     }
 
-    NSURL *url = [NSURL URLWithString:urlString];
+    NSDictionary *next = self.queueMutable[0];
+    [self.queueMutable removeObjectAtIndex:0];
+
+    NSURL *url = [NSURL URLWithString:next[@"url"]];
     if (!url) {
+        [self startNextIfNeeded];
         return;
     }
 
+    self.currentIsDeb = [next[@"isDeb"] boolValue];
     NSString *dir = @"/var/mobile/Media/Downloads";
     NSFileManager *fm = [NSFileManager defaultManager];
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
 
-    self.localPath = [dir stringByAppendingPathComponent:@"retrobox_current.ipa"];
+    NSString *fname = self.currentIsDeb ? @"retrobox_current.deb" : @"retrobox_current.ipa";
+    self.localPath = [dir stringByAppendingPathComponent:fname];
     [fm removeItemAtPath:self.localPath error:nil];
     [fm createFileAtPath:self.localPath contents:nil attributes:nil];
     self.fileHandle = [NSFileHandle fileHandleForWritingAtPath:self.localPath];
 
     self.isBusy = YES;
-    self.currentTitle = title ?: @"Приложение";
+    self.currentTitle = next[@"title"];
     self.currentStatus = @"Подключение...";
     self.progress = 0.0f;
     self.expectedBytes = 0;
     self.receivedBytes = 0;
-    [self notifyUpdate];
+    self.lastProgressPost = 0;
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+    [self notifyState];
 
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:30.0];
-    [req setValue:@"RetroBox-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"RetroBox/1.2" forHTTPHeaderField:@"User-Agent"];
     self.connection = [[NSURLConnection alloc] initWithRequest:req delegate:self startImmediately:YES];
 }
 
@@ -89,18 +149,19 @@ NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotificatio
     self.connection = nil;
     [self.fileHandle closeFile];
     self.fileHandle = nil;
-    [[NSFileManager defaultManager] removeItemAtPath:self.localPath error:nil];
-
+    if (self.localPath.length > 0) {
+        [[NSFileManager defaultManager] removeItemAtPath:self.localPath error:nil];
+    }
     self.isBusy = NO;
     self.currentStatus = @"Отменено";
-    [self notifyUpdate];
+    [self startNextIfNeeded];
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     self.expectedBytes = [response expectedContentLength];
     self.receivedBytes = 0;
     self.currentStatus = @"Загрузка...";
-    [self notifyUpdate];
+    [self notifyProgressThrottled:YES];
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
@@ -121,7 +182,7 @@ NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotificatio
             self.receivedBytes / 1048576.0
         ];
     }
-    [self notifyUpdate];
+    [self notifyProgressThrottled:NO];
 }
 
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection {
@@ -130,38 +191,47 @@ NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotificatio
     self.connection = nil;
 
     self.progress = 1.0f;
-    self.currentStatus = @"Установка на устройство...";
-    [self notifyUpdate];
+    self.currentStatus = self.currentIsDeb ? @"Установка пакета..." : @"Установка на устройство...";
+    [self notifyProgressThrottled:YES];
 
     NSString *path = [self.localPath copy];
     NSString *title = [self.currentTitle copy];
+    BOOL isDeb = self.currentIsDeb;
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSError *err = nil;
-        BOOL ok = [RBInstaller installIPAAtPath:path error:&err];
+        BOOL ok = isDeb
+            ? [RBInstaller installDebAtPath:path error:&err]
+            : [RBInstaller installIPAAtPath:path error:&err];
         [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             self.isBusy = NO;
             NSString *resText = ok ? @"Установлено" : (err.localizedDescription ?: @"Ошибка установки");
             [self.historyMutable insertObject:@{
-                @"title": title,
+                @"title": title ?: @"Файл",
                 @"status": resText
             } atIndex:0];
             self.currentStatus = resText;
-            [self notifyUpdate];
 
-            NSString *alertTitle = ok ? @"Готово" : @"Ошибка";
-            NSString *alertMsg = ok
-                ? [NSString stringWithFormat:@"«%@» установлено на экран «Домой».", title]
-                : resText;
+            BOOL hasMore = (self.queueMutable.count > 0);
+            [self notifyState];
 
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:alertTitle
-                                                            message:alertMsg
-                                                           delegate:nil
-                                                  cancelButtonTitle:@"OK"
-                                                  otherButtonTitles:nil];
-            [alert show];
+            if (!hasMore) {
+                NSString *alertTitle = ok ? @"Готово" : @"Ошибка";
+                NSString *alertMsg = ok
+                    ? (isDeb
+                        ? [NSString stringWithFormat:@"Твик «%@» установлен. Рекомендуется Respring в Настройках.", title]
+                        : [NSString stringWithFormat:@"«%@» установлено на экран «Домой».", title])
+                    : resText;
+                UIAlertView *alert = [[UIAlertView alloc] initWithTitle:alertTitle
+                                                                message:alertMsg
+                                                               delegate:nil
+                                                      cancelButtonTitle:@"OK"
+                                                      otherButtonTitles:nil];
+                [alert show];
+            }
+            [self startNextIfNeeded];
         });
     });
 }
@@ -170,7 +240,9 @@ NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotificatio
     [self.fileHandle closeFile];
     self.fileHandle = nil;
     self.connection = nil;
-    [[NSFileManager defaultManager] removeItemAtPath:self.localPath error:nil];
+    if (self.localPath.length > 0) {
+        [[NSFileManager defaultManager] removeItemAtPath:self.localPath error:nil];
+    }
 
     self.isBusy = NO;
     self.currentStatus = error.localizedDescription ?: @"Ошибка сети";
@@ -178,7 +250,8 @@ NSString *const RBDownloadProgressNotification = @"RBDownloadProgressNotificatio
         @"title": self.currentTitle ?: @"Файл",
         @"status": self.currentStatus
     } atIndex:0];
-    [self notifyUpdate];
+    [self notifyState];
+    [self startNextIfNeeded];
 }
 
 @end
