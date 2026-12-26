@@ -2,13 +2,22 @@
 #import "RBDownloadManager.h"
 #import "RBThemeManager.h"
 
+@interface RBDownloadsViewController ()
+@property (nonatomic, weak) UILabel *activeStatusLabel;
+@property (nonatomic, weak) UIProgressView *activeProgressBar;
+@end
+
 @implementation RBDownloadsViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Загрузки";
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(refresh)
+                                             selector:@selector(stateDidChange)
+                                                 name:RBDownloadStateNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(progressDidUpdate)
                                                  name:RBDownloadProgressNotification
                                                object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -50,44 +59,45 @@
     [[RBDownloadManager sharedManager] cancelCurrentDownload];
 }
 
-- (void)refresh {
+- (void)stateDidChange {
     [self updateCancelButton];
     [self.tableView reloadData];
 }
 
+- (void)progressDidUpdate {
+    RBDownloadManager *dm = [RBDownloadManager sharedManager];
+    if (self.activeProgressBar && self.activeStatusLabel) {
+        self.activeProgressBar.progress = dm.progress;
+        self.activeStatusLabel.text = dm.currentStatus;
+    }
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return 3;
 }
 
 - (NSString *)sectionTitleForSection:(NSInteger)section {
-    return (section == 0) ? @"Активная загрузка" : @"История";
+    if (section == 0) return @"Активная загрузка";
+    if (section == 1) return [NSString stringWithFormat:@"Очередь (%lu)", (unsigned long)[RBDownloadManager sharedManager].queue.count];
+    return @"История";
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return [self sectionTitleForSection:section];
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return 30.0;
-}
-
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 30.0; }
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     return [[RBThemeManager sharedManager] sectionHeaderViewWithTitle:[self sectionTitleForSection:section]
                                                            tableWidth:tableView.bounds.size.width];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) {
-        return 1;
-    }
-    return [RBDownloadManager sharedManager].history.count;
+    RBDownloadManager *dm = [RBDownloadManager sharedManager];
+    if (section == 0) return 1;
+    if (section == 1) return MAX(1, (NSInteger)dm.queue.count);
+    return dm.history.count;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 0 && [RBDownloadManager sharedManager].isBusy) {
-        return 76.0;
-    }
-    return 54.0;
+    if (indexPath.section == 0 && [RBDownloadManager sharedManager].isBusy) return 76.0;
+    return 52.0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -100,15 +110,13 @@
         cell.backgroundColor = [tm cellBackgroundColor];
         cell.textLabel.textColor = [tm primaryTextColor];
         cell.detailTextLabel.textColor = [tm secondaryTextColor];
-        cell.textLabel.backgroundColor = [UIColor clearColor];
-        cell.detailTextLabel.backgroundColor = [UIColor clearColor];
-
+        self.activeStatusLabel = cell.detailTextLabel;
         if (!dm.isBusy) {
             cell.textLabel.text = @"Нет активных загрузок";
             cell.detailTextLabel.text = dm.currentStatus;
+            self.activeProgressBar = nil;
             return cell;
         }
-
         cell.textLabel.text = dm.currentTitle;
         cell.detailTextLabel.text = dm.currentStatus;
 
@@ -120,6 +128,24 @@
             bar.progressTintColor = [tm accentUIColor];
         }
         [cell.contentView addSubview:bar];
+        self.activeProgressBar = bar;
+        return cell;
+    }
+
+    if (indexPath.section == 1) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = [tm cellBackgroundColor];
+        cell.textLabel.textColor = [tm primaryTextColor];
+        cell.detailTextLabel.textColor = [tm secondaryTextColor];
+        if (dm.queue.count == 0) {
+            cell.textLabel.text = @"Очередь пуста";
+            cell.detailTextLabel.text = nil;
+        } else {
+            NSDictionary *q = dm.queue[indexPath.row];
+            cell.textLabel.text = q[@"title"];
+            cell.detailTextLabel.text = @"Ожидает загрузки";
+        }
         return cell;
     }
 
@@ -129,13 +155,9 @@
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:hid];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
-
     cell.backgroundColor = [tm cellBackgroundColor];
     cell.textLabel.textColor = [tm primaryTextColor];
     cell.detailTextLabel.textColor = [tm secondaryTextColor];
-    cell.textLabel.backgroundColor = [UIColor clearColor];
-    cell.detailTextLabel.backgroundColor = [UIColor clearColor];
-
     NSDictionary *item = dm.history[indexPath.row];
     cell.textLabel.text = item[@"title"];
     cell.detailTextLabel.text = item[@"status"];
