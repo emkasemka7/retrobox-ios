@@ -3,167 +3,251 @@
 #import "RBArchiveClient.h"
 #import "RBAppCell.h"
 #import "RBAppDetailViewController.h"
+#import "RBDownloadManager.h"
 #import "RBThemeManager.h"
 
+@interface RBSectionHeaderView : UICollectionReusableView
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIButton *installAllBtn;
+@property (nonatomic, assign) NSInteger sectionIndex;
+@end
+
+@implementation RBSectionHeaderView
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        self.titleLabel.font = [UIFont boldSystemFontOfSize:13.5];
+        self.titleLabel.backgroundColor = [UIColor clearColor];
+        [self addSubview:self.titleLabel];
+
+        self.installAllBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+        self.installAllBtn.titleLabel.font = [UIFont boldSystemFontOfSize:11.0];
+        [self.installAllBtn setTitle:@"Установить всё" forState:UIControlStateNormal];
+        [self.installAllBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [self.installAllBtn setBackgroundImage:[[RBThemeManager sharedManager] installButtonImage] forState:UIControlStateNormal];
+        [self addSubview:self.installAllBtn];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width;
+    BOOL showBtn = !self.installAllBtn.hidden;
+    CGFloat bw = showBtn ? 104.0 : 0.0;
+    self.installAllBtn.frame = CGRectMake(w - bw - 10.0, 5.0, bw, 24.0);
+    self.titleLabel.frame = CGRectMake(12.0, 6.0, w - 24.0 - (showBtn ? bw + 8.0 : 0.0), 22.0);
+}
+@end
+
 @interface RBFeaturedViewController ()
+@property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UISegmentedControl *modeControl;
 @property (nonatomic, strong) NSArray *collections;
 @property (nonatomic, strong) NSArray *flatApps;
-@property (nonatomic, strong) NSArray *archivePacks;
+@property (nonatomic, assign) NSInteger pendingInstallSection;
 @end
 
 @implementation RBFeaturedViewController
 
+- (instancetype)initWithStyle:(UITableViewStyle)style {
+    return [super init];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Подборки";
-    self.collections = [RBStoreData collections];
-    [self buildFlatAppsList];
+    self.pendingInstallSection = -1;
 
     self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"Коллекции", @"Приложения"]];
     self.modeControl.selectedSegmentIndex = 0;
     [self.modeControl addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
     self.navigationItem.titleView = self.modeControl;
 
+    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
+    layout.minimumInteritemSpacing = 8.0;
+    layout.minimumLineSpacing = 10.0;
+    layout.sectionInset = UIEdgeInsetsMake(6, 10, 12, 10);
+
+    self.collectionView = [[UICollectionView alloc] initWithFrame:self.view.bounds collectionViewLayout:layout];
+    self.collectionView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.collectionView.dataSource = self;
+    self.collectionView.delegate = self;
+    [self.collectionView registerClass:[RBAppGridCell class] forCellWithReuseIdentifier:@"GridCell"];
+    [self.collectionView registerClass:[RBSectionHeaderView class]
+            forSupplementaryViewOfKind:UICollectionElementKindSectionHeader
+                   withReuseIdentifier:@"SecHeader"];
+    [self.view addSubview:self.collectionView];
+
+    [self reloadCatalogData];
+    [[RBArchiveClient sharedClient] loadCatalogWithForceRefresh:NO completion:nil];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(themeDidChange)
                                                  name:RBThemeDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(childModeChanged)
+                                                 name:RBChildModeDidChangeNotification
+                                               object:nil];
     [self applyTheme];
-    [self loadArchivePacks];
 }
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (void)buildFlatAppsList {
+- (void)reloadCatalogData {
+    BOOL child = [RBThemeManager sharedManager].childModeEnabled;
+    self.collections = [RBStoreData collectionsForChildMode:child];
+
     NSMutableSet *seen = [NSMutableSet set];
-    NSMutableArray *list = [NSMutableArray array];
+    NSMutableArray *flat = [NSMutableArray array];
     for (NSDictionary *col in self.collections) {
-        NSArray *apps = col[@"apps"];
-        for (NSDictionary *app in apps) {
-            NSString *name = app[@"name"] ?: @"";
-            NSString *key = [name lowercaseString];
-            if (key.length > 0 && ![seen containsObject:key]) {
-                [seen addObject:key];
-                [list addObject:app];
+        for (NSDictionary *app in col[@"apps"]) {
+            NSString *k = [(app[@"name"] ?: @"") lowercaseString];
+            if (k.length > 0 && ![seen containsObject:k]) {
+                [seen addObject:k];
+                [flat addObject:app];
             }
         }
     }
-    [list sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+    [flat sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [(a[@"name"] ?: @"") localizedCaseInsensitiveCompare:(b[@"name"] ?: @"")];
     }];
-    self.flatApps = list;
-}
-
-- (void)loadArchivePacks {
-    [[RBArchiveClient sharedClient] searchArchiveWithQuery:@"ios ipa collection"
-                                                completion:^(NSArray *items, NSError *error) {
-        if (error || !items) return;
-        NSMutableArray *packs = [NSMutableArray array];
-        for (NSDictionary *doc in items) {
-            if ([[RBArchiveClient sharedClient] isCollectionItem:doc]) {
-                [packs addObject:doc];
-                if (packs.count >= 12) break;
-            }
-        }
-        self.archivePacks = packs;
-        if (self.modeControl.selectedSegmentIndex == 0) {
-            [self.tableView reloadData];
-        }
-    }];
+    self.flatApps = flat;
 }
 
 - (void)applyTheme {
     RBThemeManager *tm = [RBThemeManager sharedManager];
-    self.tableView.rowHeight = [tm appRowHeight];
-    [tm applyToTableView:self.tableView];
+    [tm applyToCollectionView:self.collectionView];
     [tm applyToNavigationBar:self.navigationController.navigationBar];
     [tm applyToSegmentedControl:self.modeControl];
 }
 
 - (void)themeDidChange {
     [self applyTheme];
-    [self.tableView reloadData];
+    [self.collectionView reloadData];
+}
+
+- (void)childModeChanged {
+    [self reloadCatalogData];
+    [self.collectionView reloadData];
 }
 
 - (void)modeChanged {
-    [self.tableView reloadData];
+    [self.collectionView reloadData];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    if (self.modeControl.selectedSegmentIndex == 1) {
-        return 1;
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)fromInterfaceOrientation {
+    [super didRotateFromInterfaceOrientation:fromInterfaceOrientation];
+    [self.collectionView.collectionViewLayout invalidateLayout];
+}
+
+- (void)installAllTap:(UIButton *)btn {
+    NSInteger sec = btn.tag;
+    if (sec < 0 || sec >= (NSInteger)self.collections.count) return;
+    self.pendingInstallSection = sec;
+    NSDictionary *col = self.collections[sec];
+    NSArray *apps = col[@"apps"];
+    UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"Установить всё"
+                                                message:[NSString stringWithFormat:@"Добавить %lu игр(ы) из подборки «%@» в очередь загрузки?", (unsigned long)apps.count, col[@"title"]]
+                                               delegate:self
+                                      cancelButtonTitle:@"Отмена"
+                                      otherButtonTitles:@"Добавить", nil];
+    [a show];
+}
+
+- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (buttonIndex != 1 || self.pendingInstallSection < 0 || self.pendingInstallSection >= (NSInteger)self.collections.count) {
+        return;
     }
-    return self.collections.count + (self.archivePacks.count > 0 ? 1 : 0);
-}
-
-- (NSString *)sectionTitleForSection:(NSInteger)section {
-    if (self.modeControl.selectedSegmentIndex == 1) {
-        return [NSString stringWithFormat:@"Все приложения (%lu)", (unsigned long)self.flatApps.count];
+    NSArray *apps = self.collections[self.pendingInstallSection][@"apps"];
+    NSMutableArray *batch = [NSMutableArray array];
+    for (NSDictionary *app in apps) {
+        NSArray *hits = [[RBArchiveClient sharedClient] searchLocalCatalogWithQuery:app[@"searchQuery"] ?: app[@"name"]];
+        if (hits.count > 0) {
+            NSArray *vers = hits[0][@"versions"];
+            NSDictionary *best = [[RBArchiveClient sharedClient] bestVersionForApp:app
+                                                                          versions:vers
+                                                                         deviceIOS:[[UIDevice currentDevice] systemVersion]];
+            if (best[@"url"]) {
+                [batch addObject:@{@"title": app[@"name"] ?: @"Приложение", @"url": best[@"url"]}];
+            }
+        }
     }
-    if (section < (NSInteger)self.collections.count) {
-        return self.collections[section][@"title"];
+    if (batch.count > 0) {
+        [[RBDownloadManager sharedManager] enqueueBatchItems:batch];
+        self.tabBarController.selectedIndex = ([RBThemeManager sharedManager].childModeEnabled) ? 1 : 3;
+    } else {
+        UIAlertView *info = [[UIAlertView alloc] initWithTitle:@"Каталог обновляется"
+                                                       message:@"Попробуйте снова через несколько секунд или откройте игру для выбора версии."
+                                                      delegate:nil
+                                             cancelButtonTitle:@"OK"
+                                             otherButtonTitles:nil];
+        [info show];
     }
-    return @"Крупные архивы и паки iOS";
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return [self sectionTitleForSection:section];
+#pragma mark - UICollectionView
+
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)collectionView {
+    return (self.modeControl.selectedSegmentIndex == 1) ? 1 : self.collections.count;
 }
 
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return 30.0;
-}
-
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    return [[RBThemeManager sharedManager] sectionHeaderViewWithTitle:[self sectionTitleForSection:section]
-                                                           tableWidth:tableView.bounds.size.width];
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
     if (self.modeControl.selectedSegmentIndex == 1) {
         return self.flatApps.count;
     }
-    if (section < (NSInteger)self.collections.count) {
-        NSArray *apps = self.collections[section][@"apps"];
-        return apps.count;
-    }
-    return self.archivePacks.count;
+    NSArray *apps = self.collections[section][@"apps"];
+    return apps.count;
 }
 
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    static NSString *cid = @"RBAppCell";
-    RBAppCell *cell = [tableView dequeueReusableCellWithIdentifier:cid];
-    if (!cell) {
-        cell = [[RBAppCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cid];
-    }
-    [cell applyCurrentTheme];
+- (CGSize)collectionView:(UICollectionView *)collectionView
+                  layout:(UICollectionViewLayout *)collectionViewLayout
+  sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
+    CGFloat w = collectionView.bounds.size.width;
+    BOOL isPad = (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+    BOOL landscape = (w > collectionView.bounds.size.height);
+    NSInteger cols = isPad ? (landscape ? 4 : 3) : (landscape ? 3 : 2);
+    CGFloat spacing = 8.0;
+    CGFloat insets = 20.0;
+    CGFloat cw = floorf((w - insets - spacing * (cols - 1)) / cols);
+    return CGSizeMake(MAX(120.0, cw), 154.0);
+}
 
-    if (self.modeControl.selectedSegmentIndex == 0 && indexPath.section >= (NSInteger)self.collections.count) {
-        NSDictionary *doc = self.archivePacks[indexPath.row];
-        NSString *title = doc[@"title"] ?: doc[@"identifier"];
-        NSString *archId = doc[@"identifier"];
-        cell.representedName = archId;
-        cell.titleLabel.text = title;
-        cell.subtitleLabel.text = doc[@"creator"] ?: @"Internet Archive";
-        [cell setBadgeText:@"КОЛЛЕКЦИЯ"];
-        cell.iconView.image = [[RBThemeManager sharedManager] appIconPlaceholder];
+- (CGSize)collectionView:(UICollectionView *)collectionView
+                  layout:(UICollectionViewLayout *)collectionViewLayout
+referenceSizeForHeaderInSection:(NSInteger)section {
+    return CGSizeMake(collectionView.bounds.size.width, 34.0);
+}
 
-        [[RBArchiveClient sharedClient] fetchIconForAppName:title
-                                                  archiveId:archId
-                                                 completion:^(UIImage *image) {
-            if (image && [cell.representedName isEqualToString:archId]) {
-                cell.iconView.image = image;
-            }
-        }];
-        return cell;
-    }
+- (UICollectionReusableView *)collectionView:(UICollectionView *)collectionView
+           viewForSupplementaryElementOfKind:(NSString *)kind
+                                 atIndexPath:(NSIndexPath *)indexPath {
+    RBSectionHeaderView *hdr = [collectionView dequeueReusableSupplementaryViewOfKind:kind
+                                                                  withReuseIdentifier:@"SecHeader"
+                                                                         forIndexPath:indexPath];
+    RBThemeManager *tm = [RBThemeManager sharedManager];
+    BOOL flat = (self.modeControl.selectedSegmentIndex == 1);
+    hdr.titleLabel.text = flat
+        ? [NSString stringWithFormat:@"Все приложения (%lu)", (unsigned long)self.flatApps.count]
+        : self.collections[indexPath.section][@"title"];
+    hdr.titleLabel.textColor = [tm isDarkStyle] ? [UIColor colorWithWhite:0.95 alpha:1.0] : [UIColor colorWithWhite:0.20 alpha:1.0];
+    hdr.installAllBtn.hidden = flat;
+    hdr.installAllBtn.tag = indexPath.section;
+    [hdr.installAllBtn removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
+    [hdr.installAllBtn addTarget:self action:@selector(installAllTap:) forControlEvents:UIControlEventTouchUpInside];
+    return hdr;
+}
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    RBAppGridCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"GridCell" forIndexPath:indexPath];
+    [cell applyThemeIfNeeded];
 
     NSDictionary *app = (self.modeControl.selectedSegmentIndex == 1)
-        ? self.flatApps[indexPath.row]
-        : self.collections[indexPath.section][@"apps"][indexPath.row];
+        ? self.flatApps[indexPath.item]
+        : self.collections[indexPath.section][@"apps"][indexPath.item];
     NSString *name = app[@"name"];
     cell.representedName = name;
     cell.titleLabel.text = name;
@@ -171,35 +255,20 @@
     [cell setBadgeText:@"ВЕРСИИ"];
     cell.iconView.image = [[RBThemeManager sharedManager] appIconPlaceholder];
 
-    NSString *query = app[@"itunesQuery"] ?: name;
-    [[RBArchiveClient sharedClient] fetchIconForAppName:query
-                                              archiveId:app[@"archiveId"]
+    [[RBArchiveClient sharedClient] fetchIconForAppName:(app[@"itunesQuery"] ?: name)
+                                              archiveId:nil
                                              completion:^(UIImage *image) {
         if (image && [cell.representedName isEqualToString:name]) {
             cell.iconView.image = image;
         }
     }];
-
     return cell;
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (self.modeControl.selectedSegmentIndex == 0 && indexPath.section >= (NSInteger)self.collections.count) {
-        NSDictionary *doc = self.archivePacks[indexPath.row];
-        NSDictionary *info = @{
-            @"name": doc[@"title"] ?: doc[@"identifier"],
-            @"developer": doc[@"creator"] ?: @"Internet Archive",
-            @"archiveId": doc[@"identifier"]
-        };
-        RBAppDetailViewController *detail = [[RBAppDetailViewController alloc] initWithAppInfo:info];
-        [self.navigationController pushViewController:detail animated:YES];
-        return;
-    }
-
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
     NSDictionary *app = (self.modeControl.selectedSegmentIndex == 1)
-        ? self.flatApps[indexPath.row]
-        : self.collections[indexPath.section][@"apps"][indexPath.row];
+        ? self.flatApps[indexPath.item]
+        : self.collections[indexPath.section][@"apps"][indexPath.item];
     RBAppDetailViewController *detail = [[RBAppDetailViewController alloc] initWithAppInfo:app];
     [self.navigationController pushViewController:detail animated:YES];
 }
