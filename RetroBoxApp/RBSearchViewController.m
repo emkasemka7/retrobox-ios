@@ -4,7 +4,10 @@
 #import "RBAppDetailViewController.h"
 #import "RBThemeManager.h"
 
+static CGFloat const kSearchHeaderHeight = 88.0;
+
 @interface RBSearchViewController ()
+@property (nonatomic, strong) UIView *headerContainer;
 @property (nonatomic, strong) UISearchBar *searchBar;
 @property (nonatomic, strong) UISegmentedControl *filterControl;
 @property (nonatomic, strong) UICollectionView *collectionView;
@@ -25,40 +28,49 @@
     self.allResults = @[];
     self.filteredResults = @[];
 
-    CGFloat w = self.view.bounds.size.width;
-    self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, w, 44)];
-    self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.searchBar.placeholder = @"Поиск игр (напр., гта, fnaf, тока)";
-    self.searchBar.delegate = self;
-    [self.view addSubview:self.searchBar];
-
-    self.filterControl = [[UISegmentedControl alloc] initWithItems:@[@"Приложения", @"Коллекции", @"Все"]];
-    self.filterControl.frame = CGRectMake(10, 50, w - 20, 30);
-    self.filterControl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.filterControl.selectedSegmentIndex = 2;
-    [self.filterControl addTarget:self action:@selector(applyFilter) forControlEvents:UIControlEventValueChanged];
-    [self.view addSubview:self.filterControl];
+    // Prevent iOS 7-10 translucent navigation bar from overlapping y=0 subviews
+    if ([self respondsToSelector:@selector(setEdgesForExtendedLayout:)]) {
+        self.edgesForExtendedLayout = UIRectEdgeNone;
+    }
+    if ([self respondsToSelector:@selector(setAutomaticallyAdjustsScrollViewInsets:)]) {
+        self.automaticallyAdjustsScrollViewInsets = NO;
+    }
 
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     layout.minimumInteritemSpacing = 8.0;
     layout.minimumLineSpacing = 10.0;
     layout.sectionInset = UIEdgeInsetsMake(8, 10, 12, 10);
 
-    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 86, w, self.view.bounds.size.height - 86)
-                                             collectionViewLayout:layout];
-    self.collectionView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
+    self.collectionView.alwaysBounceVertical = YES;
+    self.collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.collectionView registerClass:[RBAppGridCell class] forCellWithReuseIdentifier:@"SearchGridCell"];
     [self.view addSubview:self.collectionView];
 
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 120, w - 40, 30)];
-    self.statusLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     self.statusLabel.textAlignment = NSTextAlignmentCenter;
     self.statusLabel.backgroundColor = [UIColor clearColor];
     self.statusLabel.font = [UIFont systemFontOfSize:14.0];
+    self.statusLabel.numberOfLines = 2;
     self.statusLabel.text = @"Введите название игры или приложения";
     [self.view addSubview:self.statusLabel];
+
+    // Pinned header container ABOVE collectionView starting at y=0 (safe below nav bar on iOS 6-10)
+    self.headerContainer = [[UIView alloc] initWithFrame:CGRectZero];
+    self.headerContainer.opaque = YES;
+    [self.view addSubview:self.headerContainer];
+
+    self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectZero];
+    self.searchBar.placeholder = @"Поиск игр (гта, fnaf, тока...)";
+    self.searchBar.delegate = self;
+    [self.headerContainer addSubview:self.searchBar];
+
+    self.filterControl = [[UISegmentedControl alloc] initWithItems:@[@"Приложения", @"Коллекции", @"Все"]];
+    self.filterControl.selectedSegmentIndex = 2;
+    [self.filterControl addTarget:self action:@selector(applyFilter) forControlEvents:UIControlEventValueChanged];
+    [self.headerContainer addSubview:self.filterControl];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(themeDidChange)
@@ -71,9 +83,31 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+
+    self.headerContainer.frame = CGRectMake(0.0, 0.0, w, kSearchHeaderHeight);
+    self.searchBar.frame = CGRectMake(0.0, 0.0, w, 44.0);
+    self.filterControl.frame = CGRectMake(10.0, 50.0, MAX(200.0, w - 20.0), 30.0);
+
+    CGFloat cvY = kSearchHeaderHeight;
+    CGFloat cvH = MAX(0.0, h - cvY);
+    self.collectionView.frame = CGRectMake(0.0, cvY, w, cvH);
+    self.collectionView.contentInset = UIEdgeInsetsZero;
+    self.collectionView.scrollIndicatorInsets = UIEdgeInsetsZero;
+
+    self.statusLabel.frame = CGRectMake(20.0, cvY + 28.0, MAX(120.0, w - 40.0), 44.0);
+    [self.collectionView.collectionViewLayout invalidateLayout];
+}
+
 - (void)applyTheme {
     RBThemeManager *tm = [RBThemeManager sharedManager];
     self.view.backgroundColor = [tm solidBackgroundColor];
+    self.headerContainer.backgroundColor = (tm.designStyle == RBDesignStyleDarkMetal)
+        ? [UIColor colorWithRed:0.15 green:0.16 blue:0.18 alpha:1.0]
+        : [UIColor colorWithRed:0.92 green:0.93 blue:0.95 alpha:1.0];
     [tm applyToCollectionView:self.collectionView];
     [tm applyToNavigationBar:self.navigationController.navigationBar];
     [tm applyToSearchBar:self.searchBar];
@@ -90,7 +124,7 @@
 
 - (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)fromInterfaceOrientation {
     [super didRotateFromInterfaceOrientation:fromInterfaceOrientation];
-    [self.collectionView.collectionViewLayout invalidateLayout];
+    [self.view setNeedsLayout];
 }
 
 - (void)applyFilter {
@@ -125,7 +159,6 @@
     self.filteredResults = @[];
     [self.collectionView reloadData];
 
-    // 1. Fast local catalog search first
     NSArray *local = [[RBArchiveClient sharedClient] searchLocalCatalogWithQuery:q];
     NSMutableArray *combined = [NSMutableArray array];
     for (NSDictionary *app in local) {
@@ -137,7 +170,6 @@
         }];
     }
 
-    // 2. Fallback search strictly on collection:ipaarchive
     [[RBArchiveClient sharedClient] searchArchiveWithQuery:q
                                                 completion:^(NSArray *items, NSError *error) {
         for (NSDictionary *doc in (items ?: @[])) {
