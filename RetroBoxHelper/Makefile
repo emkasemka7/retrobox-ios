@@ -7,5 +7,8 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = RetroBoxHelper
 RetroBoxHelper_FILES = Tweak.x
 RetroBoxHelper_CFLAGS = -fobjc-arc
+ifeq ($(THEOS_CURRENT_ARCH),armv7)
+RetroBoxHelper_CFLAGS += -mno-thumb
+endif
 
 include $(THEOS_MAKE_PATH)/tweak.mk
