@@ -1,18 +1,20 @@
 #import "RBThemeManager.h"
 #import <QuartzCore/QuartzCore.h>
-#import <CoreGraphics/CoreGraphics.h>
 
 NSString *const RBThemeDidChangeNotification = @"RBThemeDidChangeNotification";
+NSString *const RBChildModeDidChangeNotification = @"RBChildModeDidChangeNotification";
 
-static NSString *const kRBDesignStyleKey    = @"RBTheme_DesignStyle";
-static NSString *const kRBBgTextureKey      = @"RBTheme_BgTexture";
-static NSString *const kRBAccentColorKey    = @"RBTheme_AccentColor";
-static NSString *const kRBIconShapeKey      = @"RBTheme_IconShape";
-static NSString *const kRBButtonStyleKey    = @"RBTheme_ButtonStyle";
-static NSString *const kRBIconGlossKey      = @"RBTheme_IconGloss";
-static NSString *const kRBIconShadowKey     = @"RBTheme_IconShadow";
-static NSString *const kRBCompactRowsKey    = @"RBTheme_CompactRows";
-static NSString *const kRBStrictIOSOnlyKey  = @"RBTheme_StrictIOSOnly";
+static NSString *const kRBDesignStyleKey   = @"RBTheme_DesignStyle";
+static NSString *const kRBBgTextureKey     = @"RBTheme_BgTexture";
+static NSString *const kRBAccentColorKey   = @"RBTheme_AccentColor";
+static NSString *const kRBIconShapeKey     = @"RBTheme_IconShape";
+static NSString *const kRBButtonStyleKey   = @"RBTheme_ButtonStyle";
+static NSString *const kRBIconGlossKey     = @"RBTheme_IconGloss";
+static NSString *const kRBIconShadowKey    = @"RBTheme_IconShadow";
+static NSString *const kRBCompactRowsKey   = @"RBTheme_CompactRows";
+static NSString *const kRBStrictIOSOnlyKey = @"RBTheme_StrictIOSOnly";
+static NSString *const kRBChildModeKey     = @"RB_ChildModeEnabled";
+static NSString *const kRBChildPINKey      = @"RB_ChildModePIN";
 
 static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     CGFloat r = 0, g = 0, b = 0, a = 1;
@@ -28,7 +30,9 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
 }
 
 @interface RBThemeManager ()
-@property (nonatomic, strong) NSMutableDictionary *textureCache;
+@property (nonatomic, strong) NSMutableDictionary *imageCache;
+@property (nonatomic, readwrite) NSUInteger themeVersion;
+@property (nonatomic, readwrite) BOOL childModeEnabled;
 @end
 
 @implementation RBThemeManager
@@ -45,7 +49,8 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _textureCache = [NSMutableDictionary dictionary];
+        _imageCache = [NSMutableDictionary dictionary];
+        _themeVersion = 1;
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         [ud registerDefaults:@{
             kRBDesignStyleKey: @(RBDesignStyleIOS6Skeuo),
@@ -56,7 +61,8 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
             kRBIconGlossKey: @(YES),
             kRBIconShadowKey: @(YES),
             kRBCompactRowsKey: @(NO),
-            kRBStrictIOSOnlyKey: @(YES)
+            kRBStrictIOSOnlyKey: @(YES),
+            kRBChildModeKey: @(NO)
         }];
         _designStyle = (RBDesignStyle)[ud integerForKey:kRBDesignStyleKey];
         _bgTexture = (RBBackgroundTexture)[ud integerForKey:kRBBgTextureKey];
@@ -67,12 +73,28 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
         _iconShadowEnabled = [ud boolForKey:kRBIconShadowKey];
         _compactRowsEnabled = [ud boolForKey:kRBCompactRowsKey];
         _strictIOSOnly = [ud boolForKey:kRBStrictIOSOnlyKey];
+        _childModeEnabled = [ud boolForKey:kRBChildModeKey];
     }
     return self;
 }
 
+- (UIImage *)cachedImageNamed:(NSString *)name stretchInsets:(UIEdgeInsets)insets hasInsets:(BOOL)hasInsets {
+    if (!name) return nil;
+    NSString *key = hasInsets ? [NSString stringWithFormat:@"%@_s", name] : name;
+    UIImage *img = self.imageCache[key];
+    if (img) return img;
+    img = [UIImage imageNamed:name];
+    if (img && hasInsets) {
+        img = [img resizableImageWithCapInsets:insets resizingMode:UIImageResizingModeStretch];
+    }
+    if (img) {
+        self.imageCache[key] = img;
+    }
+    return img;
+}
+
 - (void)notifyChange {
-    [self.textureCache removeAllObjects];
+    self.themeVersion += 1;
     [[NSUserDefaults standardUserDefaults] synchronize];
     [[NSNotificationCenter defaultCenter] postNotificationName:RBThemeDidChangeNotification object:self];
 }
@@ -140,6 +162,38 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     [self notifyChange];
 }
 
+#pragma mark - Child Mode
+
+- (BOOL)hasChildModePIN {
+    NSString *pin = [[NSUserDefaults standardUserDefaults] stringForKey:kRBChildPINKey];
+    return (pin.length == 4);
+}
+
+- (BOOL)verifyChildModePIN:(NSString *)pin {
+    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:kRBChildPINKey];
+    if (saved.length == 0) return YES;
+    return [saved isEqualToString:(pin ?: @"")];
+}
+
+- (void)enableChildModeWithPIN:(NSString *)pin {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if (pin.length == 4) {
+        [ud setObject:pin forKey:kRBChildPINKey];
+    }
+    _childModeEnabled = YES;
+    [ud setBool:YES forKey:kRBChildModeKey];
+    [ud synchronize];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RBChildModeDidChangeNotification object:self];
+}
+
+- (void)disableChildMode {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    _childModeEnabled = NO;
+    [ud setBool:NO forKey:kRBChildModeKey];
+    [ud synchronize];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RBChildModeDidChangeNotification object:self];
+}
+
 - (void)resetToDefaults {
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     _designStyle = RBDesignStyleIOS6Skeuo;
@@ -164,12 +218,14 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     [self notifyChange];
 }
 
+#pragma mark - Display Names & Colors
+
 + (NSArray *)designStyleNames {
     return @[@"Скевоморфизм iOS 6", @"Классика iOS 7–10", @"Тёмный металл"];
 }
 
 + (NSArray *)bgTextureNames {
-    return @[@"Полоски Настроек (iOS 6)", @"Тёмный лён (Linen)", @"Деревянные полки", @"Тёплая бумага", @"Чистый однотонный"];
+    return @[@"Полоски iOS 6", @"Тёмный лён (Linen)", @"Дерево iBooks", @"Светлый App Store", @"Чистый фон"];
 }
 
 + (NSArray *)accentColorNames {
@@ -200,10 +256,6 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     return [RBThemeManager colorForAccent:self.accentColor];
 }
 
-- (UIColor *)accentDarkUIColor {
-    return RBShadeColor([self accentUIColor], 0.68);
-}
-
 - (BOOL)isDarkStyle {
     return (self.designStyle == RBDesignStyleDarkMetal ||
             self.bgTexture == RBBackgroundTextureLinen ||
@@ -212,43 +264,44 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
 
 - (UIColor *)primaryTextColor {
     if (self.designStyle == RBDesignStyleDarkMetal) {
-        return [UIColor colorWithWhite:0.95 alpha:1.0];
+        return [UIColor colorWithRed:0.95 green:0.95 blue:0.96 alpha:1.0];
     }
-    return [UIColor colorWithWhite:0.10 alpha:1.0];
+    return [UIColor colorWithRed:0.10 green:0.11 blue:0.13 alpha:1.0];
 }
 
 - (UIColor *)secondaryTextColor {
     if (self.designStyle == RBDesignStyleDarkMetal) {
-        return [UIColor colorWithWhite:0.68 alpha:1.0];
+        return [UIColor colorWithRed:0.68 green:0.70 blue:0.74 alpha:1.0];
     }
-    return [UIColor colorWithWhite:0.42 alpha:1.0];
+    return [UIColor colorWithRed:0.42 green:0.44 blue:0.48 alpha:1.0];
 }
 
 - (UIColor *)cellBackgroundColor {
     if (self.designStyle == RBDesignStyleDarkMetal) {
-        return [UIColor colorWithRed:0.17 green:0.18 blue:0.20 alpha:0.94];
+        return [UIColor colorWithRed:0.17 green:0.18 blue:0.20 alpha:1.0];
     }
-    if (self.bgTexture == RBBackgroundTextureWarmPaper) {
-        return [UIColor colorWithRed:0.99 green:0.97 blue:0.92 alpha:0.96];
-    }
-    if (self.bgTexture == RBBackgroundTextureLinen || self.bgTexture == RBBackgroundTextureWood) {
-        return [UIColor colorWithWhite:0.97 alpha:0.95];
-    }
-    return [UIColor colorWithWhite:1.0 alpha:0.96];
+    return [UIColor whiteColor];
 }
 
 - (UIColor *)cellSelectedColor {
     if (self.designStyle == RBDesignStyleDarkMetal) {
-        return [UIColor colorWithRed:0.26 green:0.28 blue:0.32 alpha:1.0];
+        return [UIColor colorWithRed:0.25 green:0.27 blue:0.31 alpha:1.0];
     }
-    return [[self accentUIColor] colorWithAlphaComponent:0.15];
+    return [UIColor colorWithRed:0.88 green:0.91 blue:0.96 alpha:1.0];
 }
 
 - (UIColor *)separatorColor {
     if (self.designStyle == RBDesignStyleDarkMetal) {
-        return [UIColor colorWithWhite:0.30 alpha:0.85];
+        return [UIColor colorWithRed:0.28 green:0.30 blue:0.34 alpha:1.0];
     }
-    return [UIColor colorWithWhite:0.80 alpha:0.9];
+    return [UIColor colorWithRed:0.82 green:0.84 blue:0.87 alpha:1.0];
+}
+
+- (UIColor *)solidBackgroundColor {
+    if (self.designStyle == RBDesignStyleDarkMetal) {
+        return [UIColor colorWithRed:0.12 green:0.13 blue:0.15 alpha:1.0];
+    }
+    return [UIColor colorWithRed:0.92 green:0.93 blue:0.95 alpha:1.0];
 }
 
 - (CGFloat)appRowHeight {
@@ -264,318 +317,52 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     }
 }
 
-#pragma mark - Procedural CoreGraphics Textures & Graphics
+#pragma mark - Pre-rendered Assets (NO UIGraphics calls during scroll!)
 
 - (UIImage *)backgroundTextureImage {
-    NSString *key = [NSString stringWithFormat:@"bg_%ld_%ld", (long)self.bgTexture, (long)self.designStyle];
-    UIImage *cached = self.textureCache[key];
-    if (cached) return cached;
-
-    UIImage *img = nil;
-    if (self.bgTexture == RBBackgroundTexturePinstripes) {
-        CGSize sz = CGSizeMake(14, 14);
-        UIGraphicsBeginImageContextWithOptions(sz, YES, 0.0);
-        CGContextRef ctx = UIGraphicsGetCurrentContext();
-        if (self.designStyle == RBDesignStyleDarkMetal) {
-            CGContextSetRGBFillColor(ctx, 0.14, 0.15, 0.17, 1.0);
-            CGContextFillRect(ctx, CGRectMake(0, 0, sz.width, sz.height));
-            CGContextSetRGBFillColor(ctx, 0.19, 0.20, 0.23, 1.0);
-            CGContextFillRect(ctx, CGRectMake(0, 0, 7, sz.height));
-        } else {
-            CGContextSetRGBFillColor(ctx, 0.80, 0.83, 0.87, 1.0);
-            CGContextFillRect(ctx, CGRectMake(0, 0, sz.width, sz.height));
-            CGContextSetRGBFillColor(ctx, 0.86, 0.88, 0.91, 1.0);
-            CGContextFillRect(ctx, CGRectMake(0, 0, 7, sz.height));
-        }
-        img = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    } else if (self.bgTexture == RBBackgroundTextureLinen) {
-        CGSize sz = CGSizeMake(24, 24);
-        UIGraphicsBeginImageContextWithOptions(sz, YES, 0.0);
-        CGContextRef ctx = UIGraphicsGetCurrentContext();
-        CGContextSetRGBFillColor(ctx, 0.22, 0.23, 0.25, 1.0);
-        CGContextFillRect(ctx, CGRectMake(0, 0, sz.width, sz.height));
-        for (int y = 0; y < 24; y += 2) {
-            CGFloat alpha = ((y / 2) % 2 == 0) ? 0.12 : 0.05;
-            CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, alpha);
-            CGContextFillRect(ctx, CGRectMake(0, y, 24, 1));
-        }
-        for (int x = 0; x < 24; x += 2) {
-            CGFloat alpha = ((x / 2) % 2 == 0) ? 0.10 : 0.04;
-            CGContextSetRGBFillColor(ctx, 0.0, 0.0, 0.0, alpha);
-            CGContextFillRect(ctx, CGRectMake(x, 0, 1, 24));
-        }
-        img = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    } else if (self.bgTexture == RBBackgroundTextureWood) {
-        CGSize sz = CGSizeMake(64, 78);
-        UIGraphicsBeginImageContextWithOptions(sz, YES, 0.0);
-        CGContextRef ctx = UIGraphicsGetCurrentContext();
-        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        CGFloat colors[] = {
-            0.47, 0.30, 0.16, 1.0,
-            0.38, 0.23, 0.12, 1.0,
-            0.44, 0.27, 0.14, 1.0
-        };
-        CGFloat locs[] = {0.0, 0.55, 1.0};
-        CGGradientRef grad = CGGradientCreateWithColorComponents(cs, colors, locs, 3);
-        CGContextDrawLinearGradient(ctx, grad, CGPointMake(0, 0), CGPointMake(0, sz.height), 0);
-        CGGradientRelease(grad);
-        CGColorSpaceRelease(cs);
-
-        // Wood grain lines
-        CGContextSetLineWidth(ctx, 1.0);
-        for (int y = 4; y < 74; y += 7) {
-            CGContextSetRGBStrokeColor(ctx, 0.24, 0.13, 0.05, 0.22);
-            CGContextMoveToPoint(ctx, 0, y);
-            CGContextAddCurveToPoint(ctx, 20, y - 2, 44, y + 2, 64, y);
-            CGContextStrokePath(ctx);
-        }
-        // Shelf bevel highlight & shadow
-        CGContextSetRGBFillColor(ctx, 0.62, 0.43, 0.25, 0.45);
-        CGContextFillRect(ctx, CGRectMake(0, sz.height - 8, sz.width, 2));
-        CGContextSetRGBFillColor(ctx, 0.15, 0.08, 0.03, 0.55);
-        CGContextFillRect(ctx, CGRectMake(0, sz.height - 3, sz.width, 3));
-        img = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-    } else if (self.bgTexture == RBBackgroundTextureWarmPaper) {
-        CGSize sz = CGSizeMake(32, 32);
-        UIGraphicsBeginImageContextWithOptions(sz, YES, 0.0);
-        CGContextRef ctx = UIGraphicsGetCurrentContext();
-        CGContextSetRGBFillColor(ctx, 0.96, 0.92, 0.84, 1.0);
-        CGContextFillRect(ctx, CGRectMake(0, 0, sz.width, sz.height));
-        for (int i = 0; i < 32; i += 4) {
-            CGContextSetRGBFillColor(ctx, 0.72, 0.63, 0.48, 0.06);
-            CGContextFillRect(ctx, CGRectMake(0, i, 32, 1));
-            CGContextFillRect(ctx, CGRectMake(i, 0, 1, 32));
-        }
-        img = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+    switch (self.bgTexture) {
+        case RBBackgroundTexturePinstripes: return [self cachedImageNamed:@"tex_pinstripes" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
+        case RBBackgroundTextureLinen:      return [self cachedImageNamed:@"tex_linen" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
+        case RBBackgroundTextureWood:       return [self cachedImageNamed:@"tex_wood" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
+        case RBBackgroundTextureCanvas:     return [self cachedImageNamed:@"tex_canvas" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
+        case RBBackgroundTextureSolid:
+        default:                            return nil;
     }
-
-    if (img) {
-        self.textureCache[key] = img;
-    }
-    return img;
 }
 
-- (UIImage *)glossOverlayImageForSize:(CGSize)size cornerRadius:(CGFloat)radius {
-    if (size.width <= 0 || size.height <= 0) return nil;
-    NSString *key = [NSString stringWithFormat:@"gloss_%.0f_%.0f_%.0f", size.width, size.height, radius];
-    UIImage *cached = self.textureCache[key];
-    if (cached) return cached;
-
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    UIBezierPath *clip = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size.width, size.height)
-                                                    cornerRadius:radius];
-    [clip addClip];
-
-    CGContextSaveGState(ctx);
-    UIBezierPath *arc = [UIBezierPath bezierPath];
-    [arc moveToPoint:CGPointMake(0, 0)];
-    [arc addLineToPoint:CGPointMake(size.width, 0)];
-    [arc addLineToPoint:CGPointMake(size.width, size.height * 0.46)];
-    [arc addQuadCurveToPoint:CGPointMake(0, size.height * 0.46)
-                controlPoint:CGPointMake(size.width * 0.5, size.height * 0.60)];
-    [arc closePath];
-    [arc addClip];
-
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGFloat colors[] = {
-        1.0, 1.0, 1.0, 0.52,
-        1.0, 1.0, 1.0, 0.14
-    };
-    CGFloat locs[] = {0.0, 1.0};
-    CGGradientRef grad = CGGradientCreateWithColorComponents(cs, colors, locs, 2);
-    CGContextDrawLinearGradient(ctx, grad, CGPointMake(0, 0), CGPointMake(0, size.height * 0.55), 0);
-    CGGradientRelease(grad);
-    CGColorSpaceRelease(cs);
-    CGContextRestoreGState(ctx);
-
-    // Subtle inner rim highlight
-    CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.35);
-    CGContextSetLineWidth(ctx, 1.0);
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5, 0.5, size.width - 1.0, size.height - 1.0)
-                                cornerRadius:MAX(0, radius - 0.5)] stroke];
-
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    if (img) self.textureCache[key] = img;
-    return img;
+- (UIImage *)glossOverlayImage {
+    return [self cachedImageNamed:@"icon_gloss_ios6" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
 }
 
-- (UIImage *)badgeBackgroundImageForSize:(CGSize)size {
-    if (size.width <= 0 || size.height <= 0) return nil;
-    UIColor *accent = [self accentUIColor];
-    UIColor *dark = RBShadeColor(accent, 0.72);
-    UIColor *light = RBShadeColor(accent, 1.18);
+- (UIImage *)cardBackgroundImage {
+    NSString *name = (self.designStyle == RBDesignStyleDarkMetal) ? @"card_bg_dark" : @"card_bg_light";
+    return [self cachedImageNamed:name stretchInsets:UIEdgeInsetsMake(12, 12, 12, 12) hasInsets:YES];
+}
 
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGRect rect = CGRectMake(0.5, 0.5, size.width - 1.0, size.height - 1.0);
+- (UIImage *)installButtonImage {
+    return [self cachedImageNamed:@"btn_install" stretchInsets:UIEdgeInsetsMake(8, 10, 8, 10) hasInsets:YES];
+}
 
-    if (self.buttonStyle == RBButtonStyleOutline) {
-        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5.0];
-        [accent setStroke];
-        path.lineWidth = 1.1;
-        [path stroke];
-    } else if (self.buttonStyle == RBButtonStyleCapsule) {
-        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:rect.size.height * 0.5];
-        [accent setFill];
-        [path fill];
-    } else {
-        // Glossy dimensional iOS 6 button
-        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:5.0];
-        CGContextSaveGState(ctx);
-        [path addClip];
+- (UIImage *)openButtonImage {
+    return [self cachedImageNamed:@"btn_open" stretchInsets:UIEdgeInsetsMake(8, 10, 8, 10) hasInsets:YES];
+}
 
-        CGFloat r1, g1, b1, a1, r2, g2, b2, a2;
-        [light getRed:&r1 green:&g1 blue:&b1 alpha:&a1];
-        [dark getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
-        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        CGFloat colors[] = {r1, g1, b1, 1.0, r2, g2, b2, 1.0};
-        CGFloat locs[] = {0.0, 1.0};
-        CGGradientRef grad = CGGradientCreateWithColorComponents(cs, colors, locs, 2);
-        CGContextDrawLinearGradient(ctx, grad, CGPointMake(0, 0), CGPointMake(0, size.height), 0);
-        CGGradientRelease(grad);
-
-        // Top gloss band
-        CGFloat gColors[] = {1.0, 1.0, 1.0, 0.36, 1.0, 1.0, 1.0, 0.06};
-        CGGradientRef gGrad = CGGradientCreateWithColorComponents(cs, gColors, locs, 2);
-        CGContextDrawLinearGradient(ctx, gGrad, CGPointMake(0, 0), CGPointMake(0, size.height * 0.5), 0);
-        CGGradientRelease(gGrad);
-        CGColorSpaceRelease(cs);
-        CGContextRestoreGState(ctx);
-
-        [RBShadeColor(accent, 0.52) setStroke];
-        path.lineWidth = 0.8;
-        [path stroke];
-    }
-
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
+- (UIImage *)versionsButtonImage {
+    return [self cachedImageNamed:@"btn_versions" stretchInsets:UIEdgeInsetsMake(8, 10, 8, 10) hasInsets:YES];
 }
 
 - (UIImage *)settingsTabBarIcon {
-    CGSize sz = CGSizeMake(26, 26);
-    UIGraphicsBeginImageContextWithOptions(sz, NO, 0.0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGPoint c = CGPointMake(sz.width * 0.5, sz.height * 0.5);
-
-    UIBezierPath *gear = [UIBezierPath bezierPath];
-    NSInteger teeth = 8;
-    CGFloat rOuter = 10.5;
-    CGFloat rInner = 7.6;
-    for (NSInteger i = 0; i < teeth * 2; i++) {
-        CGFloat a0 = (M_PI * i) / teeth;
-        CGFloat a1 = (M_PI * (i + 0.35)) / teeth;
-        CGFloat a2 = (M_PI * (i + 0.65)) / teeth;
-        if (i % 2 == 0) {
-            CGPoint p0 = CGPointMake(c.x + rInner * cosf(a0), c.y + rInner * sinf(a0));
-            CGPoint p1 = CGPointMake(c.x + rOuter * cosf(a1), c.y + rOuter * sinf(a1));
-            CGPoint p2 = CGPointMake(c.x + rOuter * cosf(a2), c.y + rOuter * sinf(a2));
-            if (i == 0) [gear moveToPoint:p0]; else [gear addLineToPoint:p0];
-            [gear addLineToPoint:p1];
-            [gear addLineToPoint:p2];
-        } else {
-            CGPoint p0 = CGPointMake(c.x + rInner * cosf(a0), c.y + rInner * sinf(a0));
-            [gear addLineToPoint:p0];
-        }
-    }
-    [gear closePath];
-
-    CGContextSaveGState(ctx);
-    [[UIColor blackColor] setFill];
-    [gear fill];
-
-    // Hollow center
-    CGContextSetBlendMode(ctx, kCGBlendModeClear);
-    [[UIBezierPath bezierPathWithArcCenter:c radius:3.6 startAngle:0 endAngle:(CGFloat)(M_PI * 2.0) clockwise:YES] fill];
-    CGContextRestoreGState(ctx);
-
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
+    return [self cachedImageNamed:@"tab_settings" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
 }
 
-- (UIImage *)colorSwatchImageForAccent:(RBAccentColor)accent diameter:(CGFloat)diameter {
-    CGSize sz = CGSizeMake(diameter, diameter);
-    UIGraphicsBeginImageContextWithOptions(sz, NO, 0.0);
-    CGRect r = CGRectMake(1.0, 1.0, diameter - 2.0, diameter - 2.0);
-    UIBezierPath *circle = [UIBezierPath bezierPathWithOvalInRect:r];
-    [[RBThemeManager colorForAccent:accent] setFill];
-    [circle fill];
-    [[UIColor colorWithWhite:0.0 alpha:0.25] setStroke];
-    circle.lineWidth = 1.0;
-    [circle stroke];
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
+- (UIImage *)tweaksTabBarIcon {
+    return [self cachedImageNamed:@"tab_tweaks" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
 }
 
 - (UIImage *)appIconPlaceholder {
-    NSString *key = [NSString stringWithFormat:@"icon_ph_%ld", (long)self.accentColor];
-    UIImage *cached = self.textureCache[key];
-    if (cached) return cached;
-
-    CGSize sz = CGSizeMake(64, 64);
-    UIGraphicsBeginImageContextWithOptions(sz, YES, 0.0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    UIColor *top = RBShadeColor([self accentUIColor], 1.25);
-    UIColor *bot = RBShadeColor([self accentUIColor], 0.65);
-    CGFloat r1, g1, b1, a1, r2, g2, b2, a2;
-    [top getRed:&r1 green:&g1 blue:&b1 alpha:&a1];
-    [bot getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGFloat colors[] = {r1, g1, b1, 1.0, r2, g2, b2, 1.0};
-    CGFloat locs[] = {0.0, 1.0};
-    CGGradientRef grad = CGGradientCreateWithColorComponents(cs, colors, locs, 2);
-    CGContextDrawLinearGradient(ctx, grad, CGPointMake(0, 0), CGPointMake(0, sz.height), 0);
-    CGGradientRelease(grad);
-    CGColorSpaceRelease(cs);
-
-    // Draw "RB" monogram
-    NSDictionary *attrs = @{
-        NSFontAttributeName: [UIFont boldSystemFontOfSize:26.0],
-        NSForegroundColorAttributeName: [UIColor whiteColor]
-    };
-    NSString *txt = @"RB";
-    CGSize tsz = [txt sizeWithAttributes:attrs];
-    [txt drawAtPoint:CGPointMake((sz.width - tsz.width) * 0.5, (sz.height - tsz.height) * 0.5)
-      withAttributes:attrs];
-
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    if (img) self.textureCache[key] = img;
-    return img;
-}
-
-- (UIImage *)gradientBarImageWithTop:(UIColor *)top bottom:(UIColor *)bottom height:(CGFloat)height highlight:(BOOL)highlight {
-    CGSize sz = CGSizeMake(4, height);
-    UIGraphicsBeginImageContextWithOptions(sz, YES, 0.0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGFloat r1, g1, b1, a1, r2, g2, b2, a2;
-    [top getRed:&r1 green:&g1 blue:&b1 alpha:&a1];
-    [bottom getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGFloat colors[] = {r1, g1, b1, 1.0, r2, g2, b2, 1.0};
-    CGFloat locs[] = {0.0, 1.0};
-    CGGradientRef grad = CGGradientCreateWithColorComponents(cs, colors, locs, 2);
-    CGContextDrawLinearGradient(ctx, grad, CGPointMake(0, 0), CGPointMake(0, height), 0);
-    CGGradientRelease(grad);
-    CGColorSpaceRelease(cs);
-
-    if (highlight) {
-        CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.25);
-        CGContextFillRect(ctx, CGRectMake(0, 0, sz.width, 1.0));
-        CGContextSetRGBFillColor(ctx, 0.0, 0.0, 0.0, 0.35);
-        CGContextFillRect(ctx, CGRectMake(0, height - 1.0, sz.width, 1.0));
-    }
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return img;
+    UIImage *appIcon = [self cachedImageNamed:@"Icon-60@2x" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
+    if (appIcon) return appIcon;
+    return [self cachedImageNamed:@"Icon" stretchInsets:UIEdgeInsetsZero hasInsets:NO];
 }
 
 #pragma mark - UIKit Styling Helpers
@@ -585,10 +372,7 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     UIColor *accent = [self accentUIColor];
 
     if (self.designStyle == RBDesignStyleIOS6Skeuo) {
-        UIImage *bg = [self gradientBarImageWithTop:RBShadeColor(accent, 1.24)
-                                             bottom:RBShadeColor(accent, 0.72)
-                                             height:44.0
-                                          highlight:YES];
+        UIImage *bg = [self cachedImageNamed:@"navbar_ios6" stretchInsets:UIEdgeInsetsMake(0, 2, 0, 2) hasInsets:YES];
         [navBar setBackgroundImage:bg forBarMetrics:UIBarMetricsDefault];
         navBar.tintColor = [UIColor whiteColor];
         if ([navBar respondsToSelector:@selector(setBarTintColor:)]) {
@@ -602,10 +386,7 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
             NSShadowAttributeName: shadow
         };
     } else if (self.designStyle == RBDesignStyleDarkMetal) {
-        UIImage *bg = [self gradientBarImageWithTop:[UIColor colorWithRed:0.24 green:0.25 blue:0.28 alpha:1.0]
-                                             bottom:[UIColor colorWithRed:0.10 green:0.11 blue:0.13 alpha:1.0]
-                                             height:44.0
-                                          highlight:YES];
+        UIImage *bg = [self cachedImageNamed:@"navbar_dark" stretchInsets:UIEdgeInsetsMake(0, 2, 0, 2) hasInsets:YES];
         [navBar setBackgroundImage:bg forBarMetrics:UIBarMetricsDefault];
         navBar.tintColor = RBShadeColor(accent, 1.28);
         if ([navBar respondsToSelector:@selector(setBarTintColor:)]) {
@@ -619,7 +400,6 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
             NSShadowAttributeName: shadow
         };
     } else {
-        // Classic iOS 7-10 flat light
         [navBar setBackgroundImage:nil forBarMetrics:UIBarMetricsDefault];
         navBar.tintColor = accent;
         if ([navBar respondsToSelector:@selector(setBarTintColor:)]) {
@@ -636,10 +416,7 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
     UIColor *accent = [self accentUIColor];
 
     if (self.designStyle == RBDesignStyleIOS6Skeuo) {
-        UIImage *bg = [self gradientBarImageWithTop:[UIColor colorWithRed:0.22 green:0.23 blue:0.25 alpha:1.0]
-                                             bottom:[UIColor colorWithRed:0.06 green:0.06 blue:0.07 alpha:1.0]
-                                             height:49.0
-                                          highlight:YES];
+        UIImage *bg = [self cachedImageNamed:@"tabbar_ios6" stretchInsets:UIEdgeInsetsMake(0, 2, 0, 2) hasInsets:YES];
         tabBar.backgroundImage = bg;
         tabBar.tintColor = RBShadeColor(accent, 1.35);
         if ([tabBar respondsToSelector:@selector(setBarTintColor:)]) {
@@ -649,10 +426,7 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
             tabBar.unselectedItemTintColor = [UIColor colorWithWhite:0.65 alpha:1.0];
         }
     } else if (self.designStyle == RBDesignStyleDarkMetal) {
-        UIImage *bg = [self gradientBarImageWithTop:[UIColor colorWithRed:0.20 green:0.21 blue:0.24 alpha:1.0]
-                                             bottom:[UIColor colorWithRed:0.08 green:0.09 blue:0.10 alpha:1.0]
-                                             height:49.0
-                                          highlight:YES];
+        UIImage *bg = [self cachedImageNamed:@"tabbar_dark" stretchInsets:UIEdgeInsetsMake(0, 2, 0, 2) hasInsets:YES];
         tabBar.backgroundImage = bg;
         tabBar.tintColor = RBShadeColor(accent, 1.35);
         if ([tabBar respondsToSelector:@selector(setBarTintColor:)]) {
@@ -676,19 +450,29 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
 - (void)applyToTableView:(UITableView *)tableView {
     if (!tableView) return;
     UIImage *tex = [self backgroundTextureImage];
+    UIColor *bg = tex ? [UIColor colorWithPatternImage:tex] : [self solidBackgroundColor];
+    tableView.backgroundColor = bg;
     if (tex) {
-        tableView.backgroundColor = [UIColor colorWithPatternImage:tex];
         UIView *bgView = [[UIView alloc] initWithFrame:tableView.bounds];
-        bgView.backgroundColor = [UIColor colorWithPatternImage:tex];
+        bgView.opaque = YES;
+        bgView.backgroundColor = bg;
         tableView.backgroundView = bgView;
     } else {
-        UIColor *solid = (self.designStyle == RBDesignStyleDarkMetal)
-            ? [UIColor colorWithRed:0.12 green:0.13 blue:0.15 alpha:1.0]
-            : [UIColor colorWithWhite:0.94 alpha:1.0];
-        tableView.backgroundColor = solid;
         tableView.backgroundView = nil;
     }
     tableView.separatorColor = [self separatorColor];
+}
+
+- (void)applyToCollectionView:(UICollectionView *)collectionView {
+    if (!collectionView) return;
+    UIImage *tex = [self backgroundTextureImage];
+    UIColor *bg = tex ? [UIColor colorWithPatternImage:tex] : [self solidBackgroundColor];
+    collectionView.backgroundColor = bg;
+    collectionView.opaque = YES;
+    UIView *bgView = [[UIView alloc] initWithFrame:collectionView.bounds];
+    bgView.opaque = YES;
+    bgView.backgroundColor = bg;
+    collectionView.backgroundView = bgView;
 }
 
 - (void)applyToSearchBar:(UISearchBar *)searchBar {
@@ -709,13 +493,12 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
 
 - (void)applyToSegmentedControl:(UISegmentedControl *)seg {
     if (!seg) return;
-    UIColor *accent = [self accentUIColor];
     if (self.designStyle == RBDesignStyleIOS6Skeuo) {
         seg.tintColor = [UIColor whiteColor];
     } else if (self.designStyle == RBDesignStyleDarkMetal) {
-        seg.tintColor = RBShadeColor(accent, 1.30);
+        seg.tintColor = RBShadeColor([self accentUIColor], 1.30);
     } else {
-        seg.tintColor = accent;
+        seg.tintColor = [self accentUIColor];
     }
 }
 
@@ -734,7 +517,7 @@ static UIColor *RBShadeColor(UIColor *color, CGFloat factor) {
         lbl.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.65];
         lbl.shadowOffset = CGSizeMake(0, -1);
     } else {
-        lbl.textColor = [UIColor colorWithRed:0.24 green:0.28 blue:0.34 alpha:1.0];
+        lbl.textColor = [UIColor colorWithRed:0.22 green:0.26 blue:0.32 alpha:1.0];
         lbl.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.75];
         lbl.shadowOffset = CGSizeMake(0, 1);
     }
