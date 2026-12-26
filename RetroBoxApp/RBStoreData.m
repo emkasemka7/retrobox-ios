@@ -1,168 +1,154 @@
 #import "RBStoreData.h"
 
+static NSDictionary *RBAppEntry(NSString *name, NSString *dev, NSString *query) {
+    return @{
+        @"name": name,
+        @"developer": dev,
+        @"itunesQuery": query,
+        @"searchQuery": query
+    };
+}
+
 @implementation RBStoreData
 
 + (BOOL)isValidBetaCode:(NSString *)code {
-    if (!code) {
-        return NO;
-    }
+    if (!code) return NO;
     NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
     NSString *clean = [[code stringByTrimmingCharactersInSet:ws] uppercaseString];
-    NSArray *valid = @[
-        @"RETRO-BETA-26",
-        @"RETROBOX-2026",
-        @"RB-TEST-01"
-    ];
+    NSArray *valid = @[@"RETRO-BETA-26", @"RETROBOX-2026", @"RB-TEST-01"];
     return [valid containsObject:clean];
+}
+
++ (NSArray *)collectionsForChildMode:(BOOL)childMode {
+    NSArray *all = [self collections];
+    if (!childMode) return all;
+    NSMutableArray *safe = [NSMutableArray array];
+    for (NSDictionary *col in all) {
+        if ([col[@"safeForKids"] boolValue]) {
+            [safe addObject:col];
+        }
+    }
+    return safe;
 }
 
 + (NSArray *)collections {
     return @[
         @{
-            @"title": @"Отлично идут на iPad",
+            @"title": @"Детям: развивашки (без интернета)",
+            @"safeForKids": @(YES),
             @"apps": @[
-                @{
-                    @"name": @"Angry Birds",
-                    @"developer": @"Rovio",
-                    @"itunesQuery": @"Angry Birds",
-                    @"archiveId": @"angry-birds-1.0_202512",
-                    @"searchQuery": @"Angry Birds"
-                },
-                @{
-                    @"name": @"Plants vs. Zombies",
-                    @"developer": @"PopCap",
-                    @"itunesQuery": @"Plants vs Zombies",
-                    @"searchQuery": @"Plants vs Zombies"
-                },
-                @{
-                    @"name": @"Bad Piggies",
-                    @"developer": @"Rovio",
-                    @"itunesQuery": @"Bad Piggies",
-                    @"searchQuery": @"Bad Piggies"
-                },
-                @{
-                    @"name": @"Where's My Water?",
-                    @"developer": @"Disney",
-                    @"itunesQuery": @"Wheres My Water",
-                    @"searchQuery": @"Where's My Water"
-                }
+                RBAppEntry(@"Toca Kitchen", @"Toca Boca", @"Toca Kitchen"),
+                RBAppEntry(@"Toca Kitchen 2", @"Toca Boca", @"Toca Kitchen 2"),
+                RBAppEntry(@"Toca Hair Salon 2", @"Toca Boca", @"Toca Hair Salon 2"),
+                RBAppEntry(@"Toca Doctor", @"Toca Boca", @"Toca Doctor"),
+                RBAppEntry(@"Toca Pet Doctor", @"Toca Boca", @"Toca Pet Doctor"),
+                RBAppEntry(@"Toca Band", @"Toca Boca", @"Toca Band"),
+                RBAppEntry(@"Toca Life: Town", @"Toca Boca", @"Toca Life Town"),
+                RBAppEntry(@"Endless Alphabet", @"Originator", @"Endless Alphabet"),
+                RBAppEntry(@"Endless Numbers", @"Originator", @"Endless Numbers"),
+                RBAppEntry(@"Dr. Panda Restaurant 2", @"Dr. Panda", @"Dr Panda Restaurant 2"),
+                RBAppEntry(@"Dr. Panda Hospital", @"Dr. Panda", @"Dr Panda Hospital"),
+                RBAppEntry(@"LEGO DUPLO Train", @"LEGO", @"LEGO DUPLO Train"),
+                RBAppEntry(@"Sago Mini Forest Flyer", @"Sago Mini", @"Sago Mini Forest Flyer"),
+                RBAppEntry(@"Drawing Pad", @"Darren Murtha", @"Drawing Pad")
             ]
         },
         @{
-            @"title": @"Классика детства",
+            @"title": @"Детям: добрые игры (без интернета)",
+            @"safeForKids": @(YES),
             @"apps": @[
-                @{
-                    @"name": @"Subway Surfers",
-                    @"developer": @"Kiloo",
-                    @"itunesQuery": @"Subway Surfers",
-                    @"archiveId": @"subway-surfers-1.14.1-i-os-5.0",
-                    @"searchQuery": @"Subway Surfers"
-                },
-                @{
-                    @"name": @"Cut the Rope",
-                    @"developer": @"ZeptoLab",
-                    @"itunesQuery": @"Cut the Rope",
-                    @"searchQuery": @"Cut the Rope"
-                },
-                @{
-                    @"name": @"Fruit Ninja",
-                    @"developer": @"Halfbrick",
-                    @"itunesQuery": @"Fruit Ninja",
-                    @"searchQuery": @"Fruit Ninja"
-                },
-                @{
-                    @"name": @"Temple Run",
-                    @"developer": @"Imangi",
-                    @"itunesQuery": @"Temple Run",
-                    @"searchQuery": @"Temple Run"
-                }
+                RBAppEntry(@"Cut the Rope", @"ZeptoLab", @"Cut the Rope"),
+                RBAppEntry(@"Where's My Water?", @"Disney", @"Wheres My Water"),
+                RBAppEntry(@"Bad Piggies", @"Rovio", @"Bad Piggies"),
+                RBAppEntry(@"Pudding Monsters", @"ZeptoLab", @"Pudding Monsters"),
+                RBAppEntry(@"Scribblenauts Remix", @"Warner Bros.", @"Scribblenauts Remix"),
+                RBAppEntry(@"Tiny Wings", @"Andreas Illiger", @"Tiny Wings"),
+                RBAppEntry(@"Minecraft: Pocket Edition", @"Mojang", @"Minecraft Pocket Edition")
             ]
         },
         @{
-            @"title": @"Windows → iPhone",
+            @"title": @"Аркады и раннеры",
+            @"safeForKids": @(NO),
             @"apps": @[
-                @{
-                    @"name": @"GTA: San Andreas",
-                    @"developer": @"Rockstar Games",
-                    @"itunesQuery": @"Grand Theft Auto San Andreas",
-                    @"searchQuery": @"San Andreas"
-                },
-                @{
-                    @"name": @"Max Payne Mobile",
-                    @"developer": @"Rockstar Games",
-                    @"itunesQuery": @"Max Payne Mobile",
-                    @"searchQuery": @"Max Payne"
-                },
-                @{
-                    @"name": @"The Sims 3",
-                    @"developer": @"Electronic Arts",
-                    @"itunesQuery": @"The Sims 3",
-                    @"searchQuery": @"Sims 3"
-                },
-                @{
-                    @"name": @"Mirror's Edge",
-                    @"developer": @"Electronic Arts",
-                    @"itunesQuery": @"Mirrors Edge",
-                    @"searchQuery": @"Mirror's Edge"
-                }
+                RBAppEntry(@"Subway Surfers", @"Kiloo", @"Subway Surfers"),
+                RBAppEntry(@"Jetpack Joyride", @"Halfbrick", @"Jetpack Joyride"),
+                RBAppEntry(@"Fruit Ninja", @"Halfbrick", @"Fruit Ninja"),
+                RBAppEntry(@"Doodle Jump", @"Lima Sky", @"Doodle Jump"),
+                RBAppEntry(@"Temple Run 2", @"Imangi", @"Temple Run 2"),
+                RBAppEntry(@"Geometry Dash", @"RobTop", @"Geometry Dash"),
+                RBAppEntry(@"Hill Climb Racing", @"Fingersoft", @"Hill Climb Racing"),
+                RBAppEntry(@"Crossy Road", @"Hipster Whale", @"Crossy Road"),
+                RBAppEntry(@"Flappy Bird", @".GEARS", @"Flappy Bird")
+            ]
+        },
+        @{
+            @"title": @"Головоломки и физика",
+            @"safeForKids": @(NO),
+            @"apps": @[
+                RBAppEntry(@"Angry Birds Classic", @"Rovio", @"Angry Birds"),
+                RBAppEntry(@"Angry Birds Star Wars", @"Rovio", @"Angry Birds Star Wars"),
+                RBAppEntry(@"Bad Piggies", @"Rovio", @"Bad Piggies"),
+                RBAppEntry(@"Cut the Rope", @"ZeptoLab", @"Cut the Rope"),
+                RBAppEntry(@"Where's My Water?", @"Disney", @"Wheres My Water"),
+                RBAppEntry(@"Plants vs. Zombies", @"PopCap", @"Plants vs Zombies"),
+                RBAppEntry(@"Neighbours from Hell", @"THQ Nordic", @"Neighbours from Hell"),
+                RBAppEntry(@"Monument Valley", @"ustwo", @"Monument Valley"),
+                RBAppEntry(@"World of Goo", @"2D BOY", @"World of Goo")
+            ]
+        },
+        @{
+            @"title": @"Экшен и открытый мир",
+            @"safeForKids": @(NO),
+            @"apps": @[
+                RBAppEntry(@"Grand Theft Auto: San Andreas", @"Rockstar Games", @"Grand Theft Auto San Andreas"),
+                RBAppEntry(@"Grand Theft Auto: Vice City", @"Rockstar Games", @"Grand Theft Auto Vice City"),
+                RBAppEntry(@"Grand Theft Auto III", @"Rockstar Games", @"Grand Theft Auto III"),
+                RBAppEntry(@"Max Payne Mobile", @"Rockstar Games", @"Max Payne Mobile"),
+                RBAppEntry(@"Infinity Blade II", @"Chair", @"Infinity Blade II"),
+                RBAppEntry(@"Shadow Fight 2", @"Nekki", @"Shadow Fight 2"),
+                RBAppEntry(@"Gangstar Vegas", @"Gameloft", @"Gangstar Vegas"),
+                RBAppEntry(@"Bully: Anniversary Edition", @"Rockstar Games", @"Bully Anniversary Edition")
+            ]
+        },
+        @{
+            @"title": @"Шутеры и хорроры",
+            @"safeForKids": @(NO),
+            @"apps": @[
+                RBAppEntry(@"Five Nights at Freddy's", @"Scott Cawthon", @"Five Nights at Freddy's"),
+                RBAppEntry(@"Five Nights at Freddy's 2", @"Scott Cawthon", @"Five Nights at Freddy's 2"),
+                RBAppEntry(@"Dead Space", @"Electronic Arts", @"Dead Space"),
+                RBAppEntry(@"Dead Trigger", @"MADFINGER", @"Dead Trigger"),
+                RBAppEntry(@"Modern Combat 4: Zero Hour", @"Gameloft", @"Modern Combat 4"),
+                RBAppEntry(@"N.O.V.A. 3", @"Gameloft", @"NOVA 3"),
+                RBAppEntry(@"Call of Duty: Black Ops Zombies", @"Activision", @"Call of Duty Zombies"),
+                RBAppEntry(@"LIMBO", @"Playdead", @"LIMBO")
             ]
         },
         @{
             @"title": @"Гонки",
+            @"safeForKids": @(NO),
             @"apps": @[
-                @{
-                    @"name": @"Real Racing",
-                    @"developer": @"Firemint",
-                    @"itunesQuery": @"Real Racing",
-                    @"searchQuery": @"Real Racing"
-                },
-                @{
-                    @"name": @"Asphalt 7: Heat",
-                    @"developer": @"Gameloft",
-                    @"itunesQuery": @"Asphalt 8",
-                    @"searchQuery": @"Asphalt"
-                },
-                @{
-                    @"name": @"Need for Speed: Most Wanted",
-                    @"developer": @"Electronic Arts",
-                    @"itunesQuery": @"Need for Speed Most Wanted",
-                    @"searchQuery": @"Need for Speed"
-                },
-                @{
-                    @"name": @"Hill Climb Racing",
-                    @"developer": @"Fingersoft",
-                    @"itunesQuery": @"Hill Climb Racing",
-                    @"searchQuery": @"Hill Climb Racing"
-                }
+                RBAppEntry(@"Need for Speed: Most Wanted", @"Electronic Arts", @"Need for Speed Most Wanted"),
+                RBAppEntry(@"Real Racing 2", @"Firemint", @"Real Racing 2"),
+                RBAppEntry(@"Real Racing 3", @"Electronic Arts", @"Real Racing 3"),
+                RBAppEntry(@"Asphalt 7: Heat", @"Gameloft", @"Asphalt 7"),
+                RBAppEntry(@"Asphalt 8: Airborne", @"Gameloft", @"Asphalt 8"),
+                RBAppEntry(@"Earn to Die 2", @"Not Doppler", @"Earn to Die 2"),
+                RBAppEntry(@"Smash Hit", @"Mediocre", @"Smash Hit")
             ]
         },
         @{
-            @"title": @"Стрелялки",
+            @"title": @"Песочницы и стратегии",
+            @"safeForKids": @(NO),
             @"apps": @[
-                @{
-                    @"name": @"Dead Trigger",
-                    @"developer": @"MADFINGER Games",
-                    @"itunesQuery": @"Dead Trigger",
-                    @"searchQuery": @"Dead Trigger"
-                },
-                @{
-                    @"name": @"Modern Combat 4",
-                    @"developer": @"Gameloft",
-                    @"itunesQuery": @"Modern Combat",
-                    @"searchQuery": @"Modern Combat"
-                },
-                @{
-                    @"name": @"N.O.V.A. 3",
-                    @"developer": @"Gameloft",
-                    @"itunesQuery": @"NOVA Legacy",
-                    @"searchQuery": @"NOVA 3"
-                },
-                @{
-                    @"name": @"Call of Duty: Zombies",
-                    @"developer": @"Activision",
-                    @"itunesQuery": @"Call of Duty",
-                    @"searchQuery": @"Call of Duty"
-                }
+                RBAppEntry(@"Minecraft: Pocket Edition", @"Mojang", @"Minecraft Pocket Edition"),
+                RBAppEntry(@"Terraria", @"505 Games", @"Terraria"),
+                RBAppEntry(@"The Sims 3", @"Electronic Arts", @"The Sims 3"),
+                RBAppEntry(@"Command & Conquer: Red Alert", @"Electronic Arts", @"Red Alert"),
+                RBAppEntry(@"Plague Inc.", @"Ndemic", @"Plague Inc"),
+                RBAppEntry(@"Kingdom Rush", @"Ironhide", @"Kingdom Rush"),
+                RBAppEntry(@"Bloons TD 5", @"Ninja Kiwi", @"Bloons TD 5"),
+                RBAppEntry(@"Pou", @"Zakeh", @"Pou")
             ]
         }
     ];
