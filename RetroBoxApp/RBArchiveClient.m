@@ -1,8 +1,18 @@
 #import "RBArchiveClient.h"
 #import "RBThemeManager.h"
 
+static NSString *const kBaseRepoURL     = @"https://emkasemka7.github.io/retrobox-ios/";
+static NSString *const kCatalogCacheKey = @"RBCatalogLastRefresh";
+static NSString *const kTweaksCacheKey  = @"RBTweaksLastRefresh";
+static NSTimeInterval const kCacheTTL   = 86400.0;
+
 @interface RBArchiveClient ()
 @property (nonatomic, strong) NSCache *iconCache;
+@property (nonatomic, strong) NSMutableDictionary *pendingIconCallbacks;
+@property (nonatomic, strong) NSString *iconDiskDir;
+@property (nonatomic, strong) NSArray *catalogApps;
+@property (nonatomic, strong) NSArray *tweaksList;
+@property (nonatomic, strong) NSSet *installedPackages;
 @end
 
 @implementation RBArchiveClient
@@ -20,74 +30,281 @@
     self = [super init];
     if (self) {
         _iconCache = [[NSCache alloc] init];
-        _iconCache.countLimit = 120;
+        _iconCache.countLimit = 100;
+        _pendingIconCallbacks = [NSMutableDictionary dictionary];
+        _installedPackages = [NSSet set];
+
+        NSArray *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+        NSString *base = caches.count > 0 ? caches[0] : NSTemporaryDirectory();
+        _iconDiskDir = [base stringByAppendingPathComponent:@"RBIcons"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:_iconDiskDir
+                                  withIntermediateDirectories:YES
+                                                   attributes:nil
+                                                        error:nil];
+        [self loadCachedJSONFromDisk];
+        [self refreshInstalledPackagesWithCompletion:nil];
     }
     return self;
 }
 
-// Перехватываются хелпером RetroBoxHelper
-- (BOOL)isHelperActive {
-    return NO;
+- (BOOL)isHelperActive { return NO; }
+- (NSDictionary *)helperHeadersForPath:(NSString *)path { return @{}; }
+- (NSString *)repoBaseURL { return kBaseRepoURL; }
+
+#pragma mark - Disk JSON Cache
+
+- (NSString *)cacheFilePath:(NSString *)filename {
+    NSArray *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+    NSString *base = caches.count > 0 ? caches[0] : NSTemporaryDirectory();
+    return [base stringByAppendingPathComponent:filename];
 }
 
-- (NSDictionary *)helperHeadersForPath:(NSString *)path {
-    return @{};
+- (void)loadCachedJSONFromDisk {
+    NSData *catData = [NSData dataWithContentsOfFile:[self cacheFilePath:@"catalog.json"]];
+    if (catData) {
+        NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:catData options:0 error:nil];
+        if ([obj isKindOfClass:[NSDictionary class]] && [obj[@"apps"] isKindOfClass:[NSArray class]]) {
+            self.catalogApps = obj[@"apps"];
+        }
+    }
+    NSData *twData = [NSData dataWithContentsOfFile:[self cacheFilePath:@"tweaks.json"]];
+    if (twData) {
+        NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:twData options:0 error:nil];
+        if ([obj isKindOfClass:[NSDictionary class]] && [obj[@"tweaks"] isKindOfClass:[NSArray class]]) {
+            self.tweaksList = obj[@"tweaks"];
+        }
+    }
 }
 
-- (void)clearIconCache {
-    [self.iconCache removeAllObjects];
-    [[NSURLCache sharedURLCache] removeAllCachedResponses];
+- (NSArray *)cachedCatalogApps { return self.catalogApps ?: @[]; }
+- (NSArray *)cachedTweaks { return self.tweaksList ?: @[]; }
+
+- (void)loadCatalogWithForceRefresh:(BOOL)force completion:(void (^)(NSArray *apps))completion {
+    NSTimeInterval last = [[NSUserDefaults standardUserDefaults] doubleForKey:kCatalogCacheKey];
+    BOOL expired = ([[NSDate date] timeIntervalSince1970] - last) > kCacheTTL;
+    if (!force && self.catalogApps.count > 0 && !expired) {
+        if (completion) completion(self.catalogApps);
+        return;
+    }
+
+    NSString *urlStr = [kBaseRepoURL stringByAppendingString:@"catalog.json"];
+    NSURLRequest *req = [NSURLRequest requestWithURL:[NSURL URLWithString:urlStr]
+                                         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                     timeoutInterval:20.0];
+    [NSURLConnection sendAsynchronousRequest:req
+                                       queue:[NSOperationQueue mainQueue]
+                           completionHandler:^(NSURLResponse *resp, NSData *data, NSError *err) {
+        if (data && !err) {
+            NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([obj isKindOfClass:[NSDictionary class]] && [obj[@"apps"] isKindOfClass:[NSArray class]]) {
+                self.catalogApps = obj[@"apps"];
+                [data writeToFile:[self cacheFilePath:@"catalog.json"] atomically:YES];
+                [[NSUserDefaults standardUserDefaults] setDouble:[[NSDate date] timeIntervalSince1970] forKey:kCatalogCacheKey];
+            }
+        }
+        if (completion) completion(self.catalogApps ?: @[]);
+    }];
+}
+
+- (void)loadTweaksWithForceRefresh:(BOOL)force completion:(void (^)(NSArray *tweaks))completion {
+    NSTimeInterval last = [[NSUserDefaults standardUserDefaults] doubleForKey:kTweaksCacheKey];
+    BOOL expired = ([[NSDate date] timeIntervalSince1970] - last) > kCacheTTL;
+    if (!force && self.tweaksList.count > 0 && !expired) {
+        if (completion) completion(self.tweaksList);
+        return;
+    }
+
+    NSString *urlStr = [kBaseRepoURL stringByAppendingString:@"tweaks.json"];
+    NSURLRequest *req = [NSURLRequest requestWithURL:[NSURL URLWithString:urlStr]
+                                         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                     timeoutInterval:20.0];
+    [NSURLConnection sendAsynchronousRequest:req
+                                       queue:[NSOperationQueue mainQueue]
+                           completionHandler:^(NSURLResponse *resp, NSData *data, NSError *err) {
+        if (data && !err) {
+            NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([obj isKindOfClass:[NSDictionary class]] && [obj[@"tweaks"] isKindOfClass:[NSArray class]]) {
+                self.tweaksList = obj[@"tweaks"];
+                [data writeToFile:[self cacheFilePath:@"tweaks.json"] atomically:YES];
+                [[NSUserDefaults standardUserDefaults] setDouble:[[NSDate date] timeIntervalSince1970] forKey:kTweaksCacheKey];
+            }
+        }
+        if (completion) completion(self.tweaksList ?: @[]);
+    }];
+}
+
+#pragma mark - Installed dpkg Status
+
+- (void)refreshInstalledPackagesWithCompletion:(void (^)(NSSet *packages))completion {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        NSMutableSet *set = [NSMutableSet set];
+        NSString *status = [NSString stringWithContentsOfFile:@"/var/lib/dpkg/status"
+                                                     encoding:NSUTF8StringEncoding
+                                                        error:nil];
+        if (status.length > 0) {
+            NSArray *blocks = [status componentsSeparatedByString:@"\n\n"];
+            for (NSString *block in blocks) {
+                if ([block rangeOfString:@"Status: install ok installed"].location == NSNotFound) continue;
+                NSArray *lines = [block componentsSeparatedByString:@"\n"];
+                for (NSString *line in lines) {
+                    if ([line hasPrefix:@"Package: "]) {
+                        NSString *pkg = [[line substringFromIndex:9] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                        if (pkg.length > 0) [set addObject:[pkg lowercaseString]];
+                        break;
+                    }
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.installedPackages = set;
+            if (completion) completion(set);
+        });
+    });
+}
+
+- (BOOL)isPackageInstalled:(NSString *)packageId {
+    if (packageId.length == 0) return NO;
+    return [self.installedPackages containsObject:[packageId lowercaseString]];
+}
+
+- (BOOL)isAppSyncInstalled {
+    return ([self isPackageInstalled:@"net.angelxwind.appsyncunified"] ||
+            [self isPackageInstalled:@"ai.akemi.appsyncunified"] ||
+            [self isPackageInstalled:@"com.linusyang.appsyncunified"] ||
+            [self isPackageInstalled:@"appsync"]);
+}
+
+#pragma mark - Smart Search & Synonyms
+
+- (NSString *)normalizedSearchQuery:(NSString *)query {
+    if (!query) return @"";
+    NSString *s = [[query lowercaseString] stringByReplacingOccurrencesOfString:@":" withString:@" "];
+    s = [s stringByReplacingOccurrencesOfString:@"-" withString:@" "];
+    s = [s stringByReplacingOccurrencesOfString:@"_" withString:@" "];
+    s = [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+    NSDictionary *synonyms = @{
+        @"gta sa": @"grand theft auto san andreas",
+        @"гта са": @"grand theft auto san andreas",
+        @"gta vc": @"grand theft auto vice city",
+        @"gta 3": @"grand theft auto iii",
+        @"гта": @"grand theft auto",
+        @"gta": @"grand theft auto",
+        @"fnaf": @"five nights at freddy",
+        @"фнаф": @"five nights at freddy",
+        @"mcpe": @"minecraft pocket edition",
+        @"майнкрафт": @"minecraft pocket edition",
+        @"pvz": @"plants vs zombies",
+        @"растения против зомби": @"plants vs zombies",
+        @"nfs": @"need for speed most wanted",
+        @"нфс": @"need for speed most wanted",
+        @"cod": @"call of duty",
+        @"колда": @"call of duty",
+        @"rr2": @"real racing 2",
+        @"rr3": @"real racing 3",
+        @"mc4": @"modern combat 4",
+        @"nova": @"n.o.v.a",
+        @"злые птицы": @"angry birds",
+        @"ab": @"angry birds",
+        @"свомпи": @"where's my water",
+        @"как достать соседа": @"neighbours from hell",
+        @"тока бока": @"toca",
+        @"тока китчен": @"toca",
+        @"панда": @"dr panda",
+        @"лего": @"lego",
+        @"рисование": @"drawing pad",
+        @"симс": @"the sims",
+        @"календарь": @"calendar",
+        @"калькулятор": @"calculator",
+        @"заметки": @"notes",
+        @"камера": @"camera",
+        @"погода": @"weather",
+        @"часы": @"clock",
+        @"музыка": @"music",
+        @"браузер": @"browser"
+    };
+
+    return synonyms[s] ?: s;
+}
+
+- (NSArray *)searchLocalCatalogWithQuery:(NSString *)query {
+    if (self.catalogApps.count == 0) return @[];
+    NSString *norm = [self normalizedSearchQuery:query];
+    if (norm.length == 0) return @[];
+    NSArray *tokens = [norm componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+
+    NSMutableArray *hits = [NSMutableArray array];
+    for (NSDictionary *app in self.catalogApps) {
+        NSString *hay = [[NSString stringWithFormat:@"%@ %@", app[@"name"] ?: @"", app[@"dev"] ?: @""] lowercaseString];
+        hay = [hay stringByReplacingOccurrencesOfString:@":" withString:@" "];
+        hay = [hay stringByReplacingOccurrencesOfString:@"-" withString:@" "];
+        BOOL allMatch = YES;
+        for (NSString *t in tokens) {
+            if (t.length == 0) continue;
+            if ([hay rangeOfString:t].location == NSNotFound) {
+                allMatch = NO;
+                break;
+            }
+        }
+        if (allMatch) [hits addObject:app];
+        if (hits.count >= 60) break;
+    }
+    return hits;
 }
 
 - (BOOL)isCollectionItem:(NSDictionary *)doc {
-    if (![doc isKindOfClass:[NSDictionary class]]) {
-        return NO;
-    }
+    if (![doc isKindOfClass:[NSDictionary class]]) return NO;
     NSString *title = [[doc[@"title"] description] lowercaseString] ?: @"";
     NSString *ident = [[doc[@"identifier"] description] lowercaseString] ?: @"";
     NSString *haystack = [NSString stringWithFormat:@"%@ %@", title, ident];
-
-    NSArray *markers = @[
-        @"collection", @"pack", @"bundle", @"compilation",
-        @"mega", @"dump", @"games", @"apps", @"archive",
-        @"various", @"set", @"lot", @"all-"
-    ];
+    NSArray *markers = @[@"collection", @"pack", @"bundle", @"compilation", @"mega", @"dump", @"games", @"apps", @"archive", @"various", @"set", @"lot", @"all-"];
     for (NSString *m in markers) {
-        if ([haystack rangeOfString:m].location != NSNotFound) {
-            return YES;
-        }
+        if ([haystack rangeOfString:m].location != NSNotFound) return YES;
     }
-
-    // Large item size (> 1.5 GB) usually indicates a multi-app pack/dump
     long long sizeBytes = [[doc[@"item_size"] description] longLongValue];
-    if (sizeBytes >= 1500000000LL) {
-        return YES;
+    return (sizeBytes >= 1500000000LL);
+}
+
+- (BOOL)isExcludedJunk:(NSString *)text {
+    NSString *low = [text lowercaseString] ?: @"";
+    NSArray *bad = @[@"android", @"apk", @"exe", @"windows", @"symbian", @"jar", @"j2me", @"cab", @"iso", @"dmg", @"pdf", @"keygen", @"crack", @"hack", @"virus", @"trojan", @"wp7", @"wp8", @".xap", @".sis", @"blackberry"];
+    for (NSString *b in bad) {
+        if ([low rangeOfString:b].location != NSNotFound) return YES;
     }
     return NO;
 }
 
-- (BOOL)isExcludedNonIOSItem:(NSDictionary *)doc {
-    NSString *title = [[doc[@"title"] description] lowercaseString] ?: @"";
-    NSString *ident = [[doc[@"identifier"] description] lowercaseString] ?: @"";
-    NSString *haystack = [NSString stringWithFormat:@"%@ %@", title, ident];
-
-    NSArray *bad = @[
-        @"apk", @"android", @"symbian", @"j2me",
-        @"blackberry", @"windows phone", @"wp7", @"wp8",
-        @".sis", @".xap", @".jar", @".exe"
-    ];
-    for (NSString *b in bad) {
-        if ([haystack rangeOfString:b].location != NSNotFound) {
-            return YES;
+- (NSDictionary *)bestVersionForApp:(NSDictionary *)appInfo versions:(NSArray *)versions deviceIOS:(NSString *)iosVersion {
+    if (versions.count == 0) return nil;
+    float devOS = [iosVersion floatValue];
+    NSDictionary *best = nil;
+    float bestScore = -1.0f;
+    for (NSDictionary *v in versions) {
+        NSString *name = [[v[@"filename"] ?: v[@"v"] ?: @""] lowercaseString];
+        if ([name rangeOfString:@"broken"].location != NSNotFound ||
+            [name rangeOfString:@"encrypt"].location != NSNotFound ||
+            [name rangeOfString:@"demo"].location != NSNotFound ||
+            [name rangeOfString:@"lite"].location != NSNotFound) {
+            continue;
+        }
+        float req = [v[@"ios"] floatValue];
+        if (req > 0.0f && devOS > 0.0f && req > devOS) continue;
+        float score = 10.0f;
+        if (req > 0.0f && req <= devOS) score += 5.0f;
+        NSString *pv = v[@"parsedVersion"] ?: v[@"v"];
+        if (pv.length > 0) score += [pv floatValue] * 0.1f;
+        if (score > bestScore) {
+            bestScore = score;
+            best = v;
         }
     }
-    return NO;
+    return best ?: versions[0];
 }
+
+#pragma mark - Network Fallback (strictly collection:ipaarchive)
 
 - (NSString *)urlEncode:(NSString *)str {
-    if (!str) {
-        return @"";
-    }
+    if (!str) return @"";
     CFStringRef encoded = CFURLCreateStringByAddingPercentEscapes(
         kCFAllocatorDefault,
         (__bridge CFStringRef)str,
@@ -99,9 +316,7 @@
 }
 
 - (NSString *)pathEncode:(NSString *)path {
-    if (!path) {
-        return @"";
-    }
+    if (!path) return @"";
     NSArray *parts = [path componentsSeparatedByString:@"/"];
     NSMutableArray *encodedParts = [NSMutableArray arrayWithCapacity:parts.count];
     for (NSString *p in parts) {
@@ -112,228 +327,193 @@
 
 - (void)searchArchiveWithQuery:(NSString *)query
                     completion:(void (^)(NSArray *items, NSError *error))completion {
-    NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
-    NSString *trimmed = [query stringByTrimmingCharactersInSet:ws];
+    NSString *trimmed = [self normalizedSearchQuery:query];
     if (trimmed.length == 0) {
-        if (completion) {
-            completion(@[], nil);
-        }
+        if (completion) completion(@[], nil);
         return;
     }
-BOOL strict = [RBThemeManager sharedManager].strictIOSOnly;
-NSString *excludeClause = strict ? @" AND NOT (apk OR android OR symbian OR j2me OR java OR xap)" : @"";
 
     NSString *q = [NSString stringWithFormat:
-        @"(title:(%@) OR identifier:(%@)) AND (collection:ipaarchive OR collection:phonesoftware) AND mediatype:software%@",
+        @"(title:(%@) OR identifier:(%@)) AND collection:ipaarchive AND mediatype:software AND NOT (android OR apk OR exe OR windows OR symbian OR jar OR j2me OR cab OR iso OR dmg OR pdf OR keygen OR crack OR hack OR virus OR trojan)",
         trimmed,
-        trimmed,
-        excludeClause
+        trimmed
     ];
-
     NSString *urlStr = [NSString stringWithFormat:
-        @"https://archive.org/advancedsearch.php?q=%@&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=item_size&sort[]=downloads+desc&rows=25&output=json",
+        @"https://archive.org/advancedsearch.php?q=%@&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=item_size&sort[]=downloads+desc&rows=35&output=json",
         [self urlEncode:q]
     ];
-
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:20.0];
-    [req setValue:@"RetroBox-iOS/1.1" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"RetroBox/1.2" forHTTPHeaderField:@"User-Agent"];
 
     [NSURLConnection sendAsynchronousRequest:req
                                        queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *resp, NSData *data, NSError *err) {
         if (err || !data) {
-            if (completion) {
-                completion(nil, err);
-            }
+            if (completion) completion(nil, err);
             return;
         }
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSArray *docs = [root isKindOfClass:[NSDictionary class]] ? root[@"response"][@"docs"] : nil;
+        if (![docs isKindOfClass:[NSArray class]]) docs = @[];
 
-        NSError *jsonErr = nil;
-        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
-        if (jsonErr || ![root isKindOfClass:[NSDictionary class]]) {
-            if (completion) {
-                completion(nil, jsonErr);
+        NSMutableArray *clean = [NSMutableArray array];
+        for (NSDictionary *doc in docs) {
+            NSString *hay = [NSString stringWithFormat:@"%@ %@", doc[@"title"] ?: @"", doc[@"identifier"] ?: @""];
+            if (![self isExcludedJunk:hay]) {
+                [clean addObject:doc];
             }
-            return;
         }
-
-        NSArray *docs = root[@"response"][@"docs"];
-        if (![docs isKindOfClass:[NSArray class]]) {
-            docs = @[];
-        }
-
-if (strict) {
-NSMutableArray *filtered = [NSMutableArray array];
-for (NSDictionary *doc in docs) {
-if (![self isExcludedNonIOSItem:doc]) {
-[filtered addObject:doc];
-}
-}
-docs = filtered;
-}
-        if (completion) {
-            completion(docs, nil);
-        }
+        if (completion) completion(clean, nil);
     }];
 }
 
 - (void)fetchVersionsForIdentifier:(NSString *)identifier
                         completion:(void (^)(NSArray *versions, NSError *error))completion {
     if (identifier.length == 0) {
-        if (completion) {
-            completion(@[], nil);
-        }
+        if (completion) completion(@[], nil);
         return;
     }
 
-    NSString *urlStr = [NSString stringWithFormat:
-        @"https://archive.org/metadata/%@/files",
-        [self urlEncode:identifier]
-    ];
-
+    NSString *urlStr = [NSString stringWithFormat:@"https://archive.org/metadata/%@/files", [self urlEncode:identifier]];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]
                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                    timeoutInterval:25.0];
-    [req setValue:@"RetroBox-iOS/1.1" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"RetroBox/1.2" forHTTPHeaderField:@"User-Agent"];
 
     [NSURLConnection sendAsynchronousRequest:req
                                        queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *resp, NSData *data, NSError *err) {
         if (err || !data) {
-            if (completion) {
-                completion(nil, err);
-            }
+            if (completion) completion(nil, err);
             return;
         }
-
-        NSError *jsonErr = nil;
-        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonErr];
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         NSArray *files = [root isKindOfClass:[NSDictionary class]] ? root[@"result"] : nil;
-        if (jsonErr || ![files isKindOfClass:[NSArray class]]) {
-            if (completion) {
-                completion(nil, jsonErr);
-            }
-            return;
-        }
+        if (![files isKindOfClass:[NSArray class]]) files = @[];
 
         NSMutableArray *ipaList = [NSMutableArray array];
         for (NSDictionary *file in files) {
             NSString *name = file[@"name"];
-            if (![name isKindOfClass:[NSString class]]) {
-                continue;
-            }
-            if (![[name lowercaseString] hasSuffix:@".ipa"]) {
-                continue;
-            }
+            if (![name isKindOfClass:[NSString class]]) continue;
+            NSString *low = [name lowercaseString];
+            if ([low rangeOfString:@"__macosx"].location != NSNotFound) continue;
+            if (![low hasSuffix:@".ipa"]) continue;
 
-            NSString *sizeStr = [file[@"size"] description] ?: @"0";
-            long long bytes = [sizeStr longLongValue];
-            double mb = (double)bytes / (1024.0 * 1024.0);
+            long long bytes = [[file[@"size"] description] longLongValue];
+            double mb = (double)bytes / 1048576.0;
             NSString *prettySize = (mb >= 1.0)
                 ? [NSString stringWithFormat:@"%.1f МБ", mb]
                 : [NSString stringWithFormat:@"%.0f КБ", (double)bytes / 1024.0];
 
-            NSString *dlURL = [NSString stringWithFormat:
-                @"https://archive.org/download/%@/%@",
-                [self urlEncode:identifier],
-                [self pathEncode:name]
-            ];
-
+            NSString *dlURL = [NSString stringWithFormat:@"https://archive.org/download/%@/%@",
+                               [self urlEncode:identifier], [self pathEncode:name]];
             [ipaList addObject:@{
                 @"filename": [name lastPathComponent],
-                @"fullpath": name,
                 @"size": prettySize,
                 @"bytes": @(bytes),
                 @"download_url": dlURL
             }];
-
-            if (ipaList.count >= 60) {
-                break;
-            }
+            if (ipaList.count >= 60) break;
         }
-
-        if (completion) {
-            completion(ipaList, nil);
-        }
+        if (completion) completion(ipaList, nil);
     }];
 }
 
-- (void)downloadImageFromURLString:(NSString *)urlStr
-                          cacheKey:(NSString *)key
-                        completion:(void (^)(UIImage *image))completion {
-    NSURL *url = [NSURL URLWithString:urlStr];
-    if (!url) {
-        if (completion) {
-            completion(nil);
-        }
-        return;
-    }
+#pragma mark - Disk Icon Cache + Deduplication
 
-    NSURLRequest *req = [NSURLRequest requestWithURL:url
-                                         cachePolicy:NSURLRequestReturnCacheDataElseLoad
-                                     timeoutInterval:12.0];
+- (void)clearIconCache {
+    [self.iconCache removeAllObjects];
+    [[NSFileManager defaultManager] removeItemAtPath:self.iconDiskDir error:nil];
+    [[NSFileManager defaultManager] createDirectoryAtPath:self.iconDiskDir
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+    [[NSURLCache sharedURLCache] removeAllCachedResponses];
+}
 
-    [NSURLConnection sendAsynchronousRequest:req
-                                       queue:[NSOperationQueue mainQueue]
-                           completionHandler:^(NSURLResponse *resp, NSData *data, NSError *err) {
-        UIImage *img = (data && !err) ? [UIImage imageWithData:data] : nil;
+- (NSString *)diskPathForKey:(NSString *)key {
+    NSUInteger h = [key hash];
+    return [self.iconDiskDir stringByAppendingPathComponent:[NSString stringWithFormat:@"ic_%lu.png", (unsigned long)h]];
+}
+
+- (void)finishIconKey:(NSString *)key image:(UIImage *)img {
+    dispatch_async(dispatch_get_main_queue(), ^{
         if (img && key) {
             [self.iconCache setObject:img forKey:key];
         }
-        if (completion) {
-            completion(img);
+        NSArray *callbacks = [self.pendingIconCallbacks[key] copy];
+        [self.pendingIconCallbacks removeObjectForKey:key];
+        for (void (^cb)(UIImage *) in callbacks) {
+            cb(img);
         }
-    }];
+    });
 }
 
 - (void)fetchIconForAppName:(NSString *)name
                   archiveId:(NSString *)archiveId
                  completion:(void (^)(UIImage *image))completion {
     NSString *key = name.length > 0 ? name : (archiveId ?: @"");
-    UIImage *cached = [self.iconCache objectForKey:key];
-    if (cached) {
-        if (completion) {
-            completion(cached);
-        }
+    if (key.length == 0) {
+        if (completion) completion(nil);
         return;
     }
 
-    NSString *searchStr = [NSString stringWithFormat:
-        @"https://itunes.apple.com/search?term=%@&entity=software&limit=1",
-        [self urlEncode:name ?: @""]
-    ];
+    UIImage *mem = [self.iconCache objectForKey:key];
+    if (mem) {
+        if (completion) completion(mem);
+        return;
+    }
 
-    NSURLRequest *req = [NSURLRequest requestWithURL:[NSURL URLWithString:searchStr]
-                                         cachePolicy:NSURLRequestReturnCacheDataElseLoad
-                                     timeoutInterval:10.0];
+    if (completion) {
+        NSMutableArray *list = self.pendingIconCallbacks[key];
+        if (list) {
+            [list addObject:[completion copy]];
+            return;
+        }
+        self.pendingIconCallbacks[key] = [NSMutableArray arrayWithObject:[completion copy]];
+    }
 
-    [NSURLConnection sendAsynchronousRequest:req
-                                       queue:[NSOperationQueue mainQueue]
-                           completionHandler:^(NSURLResponse *resp, NSData *data, NSError *err) {
-        NSString *artworkURL = nil;
-        if (data && !err) {
-            NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            NSArray *results = [json isKindOfClass:[NSDictionary class]] ? json[@"results"] : nil;
-            if (results.count > 0) {
-                NSDictionary *first = results[0];
-                artworkURL = first[@"artworkUrl100"] ?: first[@"artworkUrl60"];
+    NSString *diskPath = [self diskPathForKey:key];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        NSData *diskData = [NSData dataWithContentsOfFile:diskPath];
+        if (diskData) {
+            UIImage *diskImg = [UIImage imageWithData:diskData];
+            if (diskImg) {
+                [self finishIconKey:key image:diskImg];
+                return;
             }
         }
 
-        if (artworkURL.length > 0) {
-            [self downloadImageFromURLString:artworkURL cacheKey:key completion:completion];
-        } else if (archiveId.length > 0) {
-            NSString *fallback = [NSString stringWithFormat:
-                @"https://archive.org/services/img/%@",
-                [self urlEncode:archiveId]
-            ];
-            [self downloadImageFromURLString:fallback cacheKey:key completion:completion];
-        } else if (completion) {
-            completion(nil);
+        NSString *searchStr = [NSString stringWithFormat:@"https://itunes.apple.com/search?term=%@&entity=software&limit=1", [self urlEncode:name ?: @""]];
+        NSURL *surl = [NSURL URLWithString:searchStr];
+        NSData *sdata = surl ? [NSData dataWithContentsOfURL:surl] : nil;
+        NSString *artworkURL = nil;
+        if (sdata) {
+            NSDictionary *json = [NSJSONSerialization JSONObjectWithData:sdata options:0 error:nil];
+            NSArray *results = [json isKindOfClass:[NSDictionary class]] ? json[@"results"] : nil;
+            if (results.count > 0) {
+                artworkURL = results[0][@"artworkUrl100"] ?: results[0][@"artworkUrl60"];
+            }
         }
-    }];
+
+        if (artworkURL.length == 0 && archiveId.length > 0) {
+            artworkURL = [NSString stringWithFormat:@"https://archive.org/services/img/%@", [self urlEncode:archiveId]];
+        }
+
+        UIImage *finalImg = nil;
+        if (artworkURL.length > 0) {
+            NSData *idata = [NSData dataWithContentsOfURL:[NSURL URLWithString:artworkURL]];
+            if (idata) {
+                finalImg = [UIImage imageWithData:idata];
+                if (finalImg) {
+                    [idata writeToFile:diskPath atomically:YES];
+                }
+            }
+        }
+        [self finishIconKey:key image:finalImg];
+    });
 }
 
 @end
