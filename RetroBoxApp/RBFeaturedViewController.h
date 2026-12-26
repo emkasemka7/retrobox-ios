@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
 
-@interface RBFeaturedViewController : UITableViewController
+@interface RBFeaturedViewController : UIViewController <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UIAlertViewDelegate>
+- (instancetype)initWithStyle:(UITableViewStyle)style;
 @end
