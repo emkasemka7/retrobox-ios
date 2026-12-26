@@ -76,6 +76,9 @@
     } else {
         self.tabController.viewControllers = @[self.featuredNav, self.searchNav, self.tweaksNav, self.dlNav, self.settingsNav];
     }
+    for (UINavigationController *nav in self.tabController.viewControllers) {
+        [nav.topViewController.view setNeedsLayout];
+    }
 }
 
 - (void)applyThemeToBars {
