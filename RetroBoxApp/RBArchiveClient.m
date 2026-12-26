@@ -280,7 +280,7 @@ static NSTimeInterval const kCacheTTL   = 86400.0;
     NSDictionary *best = nil;
     float bestScore = -1.0f;
     for (NSDictionary *v in versions) {
-        NSString *name = [[v[@"filename"] ?: v[@"v"] ?: @""] lowercaseString];
+        NSString *name = [(v[@"filename"] ?: v[@"v"] ?: @"") lowercaseString];
         if ([name rangeOfString:@"broken"].location != NSNotFound ||
             [name rangeOfString:@"encrypt"].location != NSNotFound ||
             [name rangeOfString:@"demo"].location != NSNotFound ||
