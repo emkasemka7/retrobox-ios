@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 extern NSString *const RBThemeDidChangeNotification;
+extern NSString *const RBChildModeDidChangeNotification;
 
 typedef NS_ENUM(NSInteger, RBDesignStyle) {
     RBDesignStyleIOS6Skeuo = 0,
@@ -12,7 +13,7 @@ typedef NS_ENUM(NSInteger, RBBackgroundTexture) {
     RBBackgroundTexturePinstripes = 0,
     RBBackgroundTextureLinen      = 1,
     RBBackgroundTextureWood       = 2,
-    RBBackgroundTextureWarmPaper  = 3,
+    RBBackgroundTextureCanvas     = 3,
     RBBackgroundTextureSolid      = 4
 };
 
@@ -52,16 +53,26 @@ typedef NS_ENUM(NSInteger, RBButtonStyle) {
 @property (nonatomic, assign) BOOL compactRowsEnabled;
 @property (nonatomic, assign) BOOL strictIOSOnly;
 
+// Monotonic counter incremented on any theme change so cells re-style only when needed
+@property (nonatomic, readonly) NSUInteger themeVersion;
+
+// Child Mode ("Детский режим") with 4-digit PIN
+@property (nonatomic, readonly) BOOL childModeEnabled;
+- (BOOL)hasChildModePIN;
+- (BOOL)verifyChildModePIN:(NSString *)pin;
+- (void)enableChildModeWithPIN:(NSString *)pin;
+- (void)disableChildMode;
+
 - (void)resetToDefaults;
 
 // Colors & metrics
 - (UIColor *)accentUIColor;
-- (UIColor *)accentDarkUIColor;
 - (UIColor *)primaryTextColor;
 - (UIColor *)secondaryTextColor;
 - (UIColor *)cellBackgroundColor;
 - (UIColor *)cellSelectedColor;
 - (UIColor *)separatorColor;
+- (UIColor *)solidBackgroundColor;
 - (BOOL)isDarkStyle;
 - (CGFloat)appRowHeight;
 - (CGFloat)cornerRadiusForIconSize:(CGFloat)size;
@@ -74,18 +85,22 @@ typedef NS_ENUM(NSInteger, RBButtonStyle) {
 + (NSArray *)buttonStyleNames;
 + (UIColor *)colorForAccent:(RBAccentColor)accent;
 
-// Procedural CoreGraphics images
+// Pre-rendered PNG assets (loaded once via imageNamed:, never redrawn on scroll)
 - (UIImage *)backgroundTextureImage;
-- (UIImage *)glossOverlayImageForSize:(CGSize)size cornerRadius:(CGFloat)radius;
-- (UIImage *)badgeBackgroundImageForSize:(CGSize)size;
+- (UIImage *)glossOverlayImage;
+- (UIImage *)cardBackgroundImage;
+- (UIImage *)installButtonImage;
+- (UIImage *)openButtonImage;
+- (UIImage *)versionsButtonImage;
 - (UIImage *)settingsTabBarIcon;
-- (UIImage *)colorSwatchImageForAccent:(RBAccentColor)accent diameter:(CGFloat)diameter;
+- (UIImage *)tweaksTabBarIcon;
 - (UIImage *)appIconPlaceholder;
 
 // UIKit styling helpers
 - (void)applyToNavigationBar:(UINavigationBar *)navBar;
 - (void)applyToTabBar:(UITabBar *)tabBar;
 - (void)applyToTableView:(UITableView *)tableView;
+- (void)applyToCollectionView:(UICollectionView *)collectionView;
 - (void)applyToSearchBar:(UISearchBar *)searchBar;
 - (void)applyToSegmentedControl:(UISegmentedControl *)seg;
 - (UIView *)sectionHeaderViewWithTitle:(NSString *)title tableWidth:(CGFloat)width;
