@@ -7,39 +7,31 @@
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
-        self.iconShadowView = [[UIView alloc] initWithFrame:CGRectZero];
-        self.iconShadowView.backgroundColor = [UIColor clearColor];
-        self.iconShadowView.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.iconShadowView.layer.shadowOffset = CGSizeMake(0, 2);
-        self.iconShadowView.layer.shadowRadius = 2.5;
-        self.iconShadowView.layer.shadowOpacity = 0.35;
-        [self.contentView addSubview:self.iconShadowView];
-
+        self.opaque = YES;
         self.iconView = [[UIImageView alloc] initWithFrame:CGRectZero];
-        self.iconView.backgroundColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+        self.iconView.opaque = YES;
+        self.iconView.backgroundColor = [UIColor colorWithRed:0.90 green:0.91 blue:0.93 alpha:1.0];
         self.iconView.contentMode = UIViewContentModeScaleAspectFill;
         self.iconView.layer.masksToBounds = YES;
         self.iconView.layer.borderWidth = 0.5;
-        self.iconView.layer.borderColor = [UIColor colorWithWhite:0.65 alpha:0.7].CGColor;
-        [self.iconShadowView addSubview:self.iconView];
+        self.iconView.layer.borderColor = [UIColor colorWithWhite:0.70 alpha:1.0].CGColor;
+        [self.contentView addSubview:self.iconView];
 
         self.glossView = [[UIImageView alloc] initWithFrame:CGRectZero];
-        self.glossView.backgroundColor = [UIColor clearColor];
         self.glossView.userInteractionEnabled = NO;
         [self.iconView addSubview:self.glossView];
 
         self.titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         self.titleLabel.font = [UIFont boldSystemFontOfSize:15.0];
-        self.titleLabel.backgroundColor = [UIColor clearColor];
+        self.titleLabel.opaque = YES;
         [self.contentView addSubview:self.titleLabel];
 
         self.subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         self.subtitleLabel.font = [UIFont systemFontOfSize:12.5];
-        self.subtitleLabel.backgroundColor = [UIColor clearColor];
+        self.subtitleLabel.opaque = YES;
         [self.contentView addSubview:self.subtitleLabel];
 
         self.badgeBgView = [[UIImageView alloc] initWithFrame:CGRectZero];
-        self.badgeBgView.backgroundColor = [UIColor clearColor];
         [self.contentView addSubview:self.badgeBgView];
 
         self.badgeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -47,8 +39,7 @@
         self.badgeLabel.font = [UIFont boldSystemFontOfSize:10.5];
         self.badgeLabel.textAlignment = NSTextAlignmentCenter;
         self.badgeLabel.backgroundColor = [UIColor clearColor];
-        self.badgeLabel.adjustsFontSizeToFitWidth = YES;
-        self.badgeLabel.minimumScaleFactor = 0.7;
+        self.badgeLabel.textColor = [UIColor whiteColor];
         [self.contentView addSubview:self.badgeLabel];
 
         self.selectedBackgroundView = [[UIView alloc] init];
@@ -64,48 +55,29 @@
 
 - (void)applyCurrentTheme {
     RBThemeManager *tm = [RBThemeManager sharedManager];
-    self.backgroundColor = [tm cellBackgroundColor];
-    self.contentView.backgroundColor = [UIColor clearColor];
+    self.appliedThemeVersion = tm.themeVersion;
+    UIColor *bg = [tm cellBackgroundColor];
+    self.backgroundColor = bg;
+    self.contentView.backgroundColor = bg;
+    self.titleLabel.backgroundColor = bg;
+    self.subtitleLabel.backgroundColor = bg;
     self.selectedBackgroundView.backgroundColor = [tm cellSelectedColor];
-
     self.titleLabel.textColor = [tm primaryTextColor];
     self.subtitleLabel.textColor = [tm secondaryTextColor];
 
     CGFloat h = [tm appRowHeight];
     CGFloat iconSize = (h <= 64.0) ? 46.0 : 56.0;
-    CGFloat radius = [tm cornerRadiusForIconSize:iconSize];
-    self.iconView.layer.cornerRadius = radius;
-
-    if (tm.iconShadowEnabled) {
-        self.iconShadowView.layer.shadowOpacity = (tm.designStyle == RBDesignStyleDarkMetal) ? 0.65 : 0.32;
-        self.iconShadowView.layer.shadowRadius = 2.5;
-        self.iconShadowView.layer.shadowOffset = CGSizeMake(0, 2);
-    } else {
-        self.iconShadowView.layer.shadowOpacity = 0.0;
-    }
+    self.iconView.layer.cornerRadius = [tm cornerRadiusForIconSize:iconSize];
 
     if (tm.iconGlossEnabled) {
         self.glossView.hidden = NO;
-        self.glossView.image = [tm glossOverlayImageForSize:CGSizeMake(iconSize, iconSize) cornerRadius:radius];
+        self.glossView.image = [tm glossOverlayImage];
     } else {
         self.glossView.hidden = YES;
-        self.glossView.image = nil;
     }
 
-    CGSize badgeSize = CGSizeMake(80.0, 27.0);
-    self.badgeBgView.image = [tm badgeBackgroundImageForSize:badgeSize];
-
-    if (tm.buttonStyle == RBButtonStyleOutline) {
-        self.badgeLabel.textColor = [tm accentUIColor];
-        self.badgeLabel.shadowColor = nil;
-    } else {
-        self.badgeLabel.textColor = [UIColor whiteColor];
-        self.badgeLabel.shadowColor = (tm.buttonStyle == RBButtonStyleGlossyIOS6)
-            ? [UIColor colorWithWhite:0.0 alpha:0.45]
-            : nil;
-        self.badgeLabel.shadowOffset = CGSizeMake(0, -1);
-    }
-
+    self.badgeBgView.image = [tm versionsButtonImage];
+    self.badgeLabel.textColor = [UIColor whiteColor];
     [self setNeedsLayout];
 }
 
@@ -115,34 +87,118 @@
     CGFloat w = self.contentView.bounds.size.width;
     CGFloat h = self.contentView.bounds.size.height;
     if (h <= 0) h = [tm appRowHeight];
-
     CGFloat iconSize = (h <= 64.0) ? 46.0 : 56.0;
     CGFloat iconY = floorf((h - iconSize) * 0.5);
     CGFloat textX = 14.0 + iconSize + 12.0;
-
     CGFloat badgeW = ([self.badgeLabel.text isEqualToString:@"КОЛЛЕКЦИЯ"]) ? 84.0 : 68.0;
     CGFloat badgeH = 27.0;
     CGFloat badgeX = w - badgeW - 12.0;
     CGFloat badgeY = floorf((h - badgeH) * 0.5);
-    CGFloat textW = badgeX - textX - 8.0;
 
-    self.iconShadowView.frame = CGRectMake(14.0, iconY, iconSize, iconSize);
-    self.iconView.frame = self.iconShadowView.bounds;
+    self.iconView.frame = CGRectMake(14.0, iconY, iconSize, iconSize);
     self.glossView.frame = self.iconView.bounds;
-    if (tm.iconShadowEnabled) {
-        self.iconShadowView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.iconShadowView.bounds
-                                                                          cornerRadius:[tm cornerRadiusForIconSize:iconSize]].CGPath;
-    } else {
-        self.iconShadowView.layer.shadowPath = nil;
-    }
-
     self.badgeBgView.frame = CGRectMake(badgeX, badgeY, badgeW, badgeH);
     self.badgeLabel.frame = CGRectMake(badgeX + 2.0, badgeY, badgeW - 4.0, badgeH);
+    self.titleLabel.frame = CGRectMake(textX, iconY + (h <= 64.0 ? 5.0 : 8.0), MAX(40.0, badgeX - textX - 8.0), 20.0);
+    self.subtitleLabel.frame = CGRectMake(textX, iconY + (h <= 64.0 ? 25.0 : 30.0), MAX(40.0, badgeX - textX - 8.0), 18.0);
+}
 
-    self.titleLabel.font = [UIFont boldSystemFontOfSize:(h <= 64.0) ? 14.0 : 15.0];
-    self.subtitleLabel.font = [UIFont systemFontOfSize:(h <= 64.0) ? 11.5 : 12.5];
-    self.titleLabel.frame = CGRectMake(textX, iconY + (h <= 64.0 ? 5.0 : 8.0), MAX(40.0, textW), 20.0);
-    self.subtitleLabel.frame = CGRectMake(textX, iconY + (h <= 64.0 ? 25.0 : 30.0), MAX(40.0, textW), 18.0);
+@end
+
+@implementation RBAppGridCell
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.opaque = YES;
+        self.cardBgView = [[UIImageView alloc] initWithFrame:self.contentView.bounds];
+        self.cardBgView.opaque = NO;
+        [self.contentView addSubview:self.cardBgView];
+
+        self.iconView = [[UIImageView alloc] initWithFrame:CGRectZero];
+        self.iconView.opaque = YES;
+        self.iconView.backgroundColor = [UIColor colorWithRed:0.90 green:0.91 blue:0.93 alpha:1.0];
+        self.iconView.contentMode = UIViewContentModeScaleAspectFill;
+        self.iconView.layer.masksToBounds = YES;
+        [self.contentView addSubview:self.iconView];
+
+        self.glossView = [[UIImageView alloc] initWithFrame:CGRectZero];
+        self.glossView.userInteractionEnabled = NO;
+        [self.iconView addSubview:self.glossView];
+
+        self.titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        self.titleLabel.font = [UIFont boldSystemFontOfSize:13.0];
+        self.titleLabel.textAlignment = NSTextAlignmentCenter;
+        self.titleLabel.numberOfLines = 1;
+        self.titleLabel.opaque = YES;
+        [self.contentView addSubview:self.titleLabel];
+
+        self.subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        self.subtitleLabel.font = [UIFont systemFontOfSize:11.0];
+        self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
+        self.subtitleLabel.numberOfLines = 1;
+        self.subtitleLabel.opaque = YES;
+        [self.contentView addSubview:self.subtitleLabel];
+
+        self.badgeBgView = [[UIImageView alloc] initWithFrame:CGRectZero];
+        [self.contentView addSubview:self.badgeBgView];
+
+        self.badgeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        self.badgeLabel.font = [UIFont boldSystemFontOfSize:10.0];
+        self.badgeLabel.textAlignment = NSTextAlignmentCenter;
+        self.badgeLabel.textColor = [UIColor whiteColor];
+        self.badgeLabel.backgroundColor = [UIColor clearColor];
+        self.badgeLabel.text = @"ВЕРСИИ";
+        [self.contentView addSubview:self.badgeLabel];
+
+        [self applyThemeIfNeeded];
+    }
+    return self;
+}
+
+- (void)setBadgeText:(NSString *)text {
+    self.badgeLabel.text = text ?: @"ВЕРСИИ";
+    self.badgeBgView.image = [[RBThemeManager sharedManager] versionsButtonImage];
+}
+
+- (void)applyThemeIfNeeded {
+    RBThemeManager *tm = [RBThemeManager sharedManager];
+    if (self.appliedThemeVersion == tm.themeVersion) return;
+    self.appliedThemeVersion = tm.themeVersion;
+
+    UIColor *bg = [tm cellBackgroundColor];
+    self.cardBgView.image = [tm cardBackgroundImage];
+    self.titleLabel.backgroundColor = bg;
+    self.subtitleLabel.backgroundColor = bg;
+    self.titleLabel.textColor = [tm primaryTextColor];
+    self.subtitleLabel.textColor = [tm secondaryTextColor];
+    self.badgeBgView.image = [tm versionsButtonImage];
+    self.iconView.layer.cornerRadius = [tm cornerRadiusForIconSize:60.0];
+    if (tm.iconGlossEnabled) {
+        self.glossView.hidden = NO;
+        self.glossView.image = [tm glossOverlayImage];
+    } else {
+        self.glossView.hidden = YES;
+    }
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.contentView.bounds.size.width;
+    CGFloat h = self.contentView.bounds.size.height;
+    self.cardBgView.frame = self.contentView.bounds;
+
+    CGFloat iconSz = MIN(60.0, w - 34.0);
+    self.iconView.frame = CGRectMake(floorf((w - iconSz) * 0.5), 14.0, iconSz, iconSz);
+    self.glossView.frame = self.iconView.bounds;
+
+    self.titleLabel.frame = CGRectMake(10.0, 14.0 + iconSz + 6.0, w - 20.0, 18.0);
+    self.subtitleLabel.frame = CGRectMake(10.0, 14.0 + iconSz + 24.0, w - 20.0, 15.0);
+
+    CGFloat bw = MIN(88.0, w - 28.0);
+    CGFloat bh = 24.0;
+    self.badgeBgView.frame = CGRectMake(floorf((w - bw) * 0.5), h - bh - 12.0, bw, bh);
+    self.badgeLabel.frame = self.badgeBgView.frame;
 }
 
 @end
