@@ -32,6 +32,9 @@ static CGFloat const kSearchHeaderHeight = 88.0;
     if ([self respondsToSelector:@selector(setEdgesForExtendedLayout:)]) {
         self.edgesForExtendedLayout = UIRectEdgeNone;
     }
+    if ([self respondsToSelector:@selector(setExtendedLayoutIncludesOpaqueBars:)]) {
+        self.extendedLayoutIncludesOpaqueBars = NO;
+    }
     if ([self respondsToSelector:@selector(setAutomaticallyAdjustsScrollViewInsets:)]) {
         self.automaticallyAdjustsScrollViewInsets = NO;
     }
@@ -42,6 +45,7 @@ static CGFloat const kSearchHeaderHeight = 88.0;
     layout.sectionInset = UIEdgeInsetsMake(8, 10, 12, 10);
 
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    self.collectionView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
     self.collectionView.alwaysBounceVertical = YES;
@@ -60,17 +64,27 @@ static CGFloat const kSearchHeaderHeight = 88.0;
     // Pinned header container ABOVE collectionView starting at y=0 (safe below nav bar on iOS 6-10)
     self.headerContainer = [[UIView alloc] initWithFrame:CGRectZero];
     self.headerContainer.opaque = YES;
+    self.headerContainer.clipsToBounds = YES;
+    self.headerContainer.hidden = NO;
+    self.headerContainer.alpha = 1.0;
     [self.view addSubview:self.headerContainer];
 
     self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectZero];
+    self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    if ([self.searchBar respondsToSelector:@selector(setSearchBarStyle:)]) {
+        self.searchBar.searchBarStyle = UISearchBarStyleDefault;
+    }
     self.searchBar.placeholder = @"Поиск игр (гта, fnaf, тока...)";
     self.searchBar.delegate = self;
     [self.headerContainer addSubview:self.searchBar];
 
     self.filterControl = [[UISegmentedControl alloc] initWithItems:@[@"Приложения", @"Коллекции", @"Все"]];
+    self.filterControl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.filterControl.selectedSegmentIndex = 2;
     [self.filterControl addTarget:self action:@selector(applyFilter) forControlEvents:UIControlEventValueChanged];
     [self.headerContainer addSubview:self.filterControl];
+
+    [self.view bringSubviewToFront:self.headerContainer];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(themeDidChange)
@@ -83,17 +97,34 @@ static CGFloat const kSearchHeaderHeight = 88.0;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.view setNeedsLayout];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
+    if (w <= 0 || h <= 0) return;
 
-    self.headerContainer.frame = CGRectMake(0.0, 0.0, w, kSearchHeaderHeight);
+    CGFloat topInset = 0.0;
+    CGFloat bottomInset = 0.0;
+    if ([self respondsToSelector:@selector(topLayoutGuide)] && self.edgesForExtendedLayout != UIRectEdgeNone) {
+        topInset = self.topLayoutGuide.length;
+    }
+    if ([self respondsToSelector:@selector(bottomLayoutGuide)] && self.edgesForExtendedLayout != UIRectEdgeNone) {
+        bottomInset = self.bottomLayoutGuide.length;
+    }
+
+    self.headerContainer.frame = CGRectMake(0.0, topInset, w, kSearchHeaderHeight);
     self.searchBar.frame = CGRectMake(0.0, 0.0, w, 44.0);
-    self.filterControl.frame = CGRectMake(10.0, 50.0, MAX(200.0, w - 20.0), 30.0);
+    CGFloat pad = (w >= 600.0) ? 24.0 : 10.0;
+    self.filterControl.frame = CGRectMake(pad, 48.0, MAX(180.0, w - pad * 2.0), 32.0);
+    [self.view bringSubviewToFront:self.headerContainer];
 
-    CGFloat cvY = kSearchHeaderHeight;
-    CGFloat cvH = MAX(0.0, h - cvY);
+    CGFloat cvY = topInset + kSearchHeaderHeight;
+    CGFloat cvH = MAX(0.0, h - cvY - bottomInset);
     self.collectionView.frame = CGRectMake(0.0, cvY, w, cvH);
     self.collectionView.contentInset = UIEdgeInsetsZero;
     self.collectionView.scrollIndicatorInsets = UIEdgeInsetsZero;
@@ -120,6 +151,12 @@ static CGFloat const kSearchHeaderHeight = 88.0;
 - (void)themeDidChange {
     [self applyTheme];
     [self.collectionView reloadData];
+}
+
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation duration:(NSTimeInterval)duration {
+    [super willAnimateRotationToInterfaceOrientation:toInterfaceOrientation duration:duration];
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
 }
 
 - (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)fromInterfaceOrientation {
