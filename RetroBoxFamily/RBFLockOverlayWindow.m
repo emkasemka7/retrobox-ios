@@ -14,13 +14,21 @@
 
 @implementation RBFLockOverlayWindow
 
+static RBFLockOverlayWindow *gSharedOverlay = nil;
+
 + (instancetype)sharedOverlay {
-    static RBFLockOverlayWindow *win = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        win = [[self alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-    });
-    return win;
+    if (!gSharedOverlay) {
+        gSharedOverlay = [[self alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+    }
+    return gSharedOverlay;
+}
+
++ (instancetype)existingOverlay {
+    return gSharedOverlay;
+}
+
++ (BOOL)isCurrentlyShowing {
+    return (gSharedOverlay != nil && gSharedOverlay.showing);
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
