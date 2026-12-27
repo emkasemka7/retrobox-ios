@@ -166,6 +166,14 @@
         </dict>
         <dict>
             <key>cell</key>
+            <string>PSButtonCell</string>
+            <key>action</key>
+            <string>openAppPicker</string>
+            <key>label</key>
+            <string>Выбрать приложения</string>
+        </dict>
+        <dict>
+            <key>cell</key>
             <string>PSEditTextCell</string>
             <key>defaults</key>
             <string>com.retrobox.family</string>
