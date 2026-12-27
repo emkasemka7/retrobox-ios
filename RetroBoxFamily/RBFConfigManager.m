@@ -9,7 +9,9 @@ static void RBFReloadCallback(CFNotificationCenterRef center,
                               CFStringRef name,
                               const void *object,
                               CFDictionaryRef userInfo) {
-    [[RBFConfigManager sharedManager] reloadConfig];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[RBFConfigManager sharedManager] reloadConfig];
+    });
 }
 
 @interface RBFConfigManager ()
@@ -80,13 +82,13 @@ static void RBFReloadCallback(CFNotificationCenterRef center,
     }
 
     self.pinHash = [dict[@"pinHash"] isKindOfClass:[NSString class]] ? dict[@"pinHash"] : nil;
-    self.enabled = [dict[@"enabled"] boolValue];
-    self.dailyLimitMinutes = [dict[@"dailyLimitMinutes"] integerValue];
-    self.scheduleEnabled = [dict[@"scheduleEnabled"] boolValue];
-    self.allowedStartHour = dict[@"allowedStartHour"] ? [dict[@"allowedStartHour"] integerValue] : 8;
-    self.allowedEndHour = dict[@"allowedEndHour"] ? [dict[@"allowedEndHour"] integerValue] : 21;
-    self.blockUninstall = dict[@"blockUninstall"] ? [dict[@"blockUninstall"] boolValue] : YES;
-    self.blockDateTime = dict[@"blockDateTime"] ? [dict[@"blockDateTime"] boolValue] : YES;
+    self.enabled = [dict[@"enabled"] respondsToSelector:@selector(boolValue)] ? [dict[@"enabled"] boolValue] : NO;
+    self.dailyLimitMinutes = [dict[@"dailyLimitMinutes"] respondsToSelector:@selector(integerValue)] ? [dict[@"dailyLimitMinutes"] integerValue] : 0;
+    self.scheduleEnabled = [dict[@"scheduleEnabled"] respondsToSelector:@selector(boolValue)] ? [dict[@"scheduleEnabled"] boolValue] : NO;
+    self.allowedStartHour = [dict[@"allowedStartHour"] respondsToSelector:@selector(integerValue)] ? [dict[@"allowedStartHour"] integerValue] : 8;
+    self.allowedEndHour = [dict[@"allowedEndHour"] respondsToSelector:@selector(integerValue)] ? [dict[@"allowedEndHour"] integerValue] : 21;
+    self.blockUninstall = [dict[@"blockUninstall"] respondsToSelector:@selector(boolValue)] ? [dict[@"blockUninstall"] boolValue] : YES;
+    self.blockDateTime = [dict[@"blockDateTime"] respondsToSelector:@selector(boolValue)] ? [dict[@"blockDateTime"] boolValue] : YES;
 
     NSMutableArray *blocked = [NSMutableArray arrayWithObjects:@"com.saurik.Cydia", @"com.tigisoftware.Filza", nil];
     id extra = dict[@"blockedBundleIDs"];
