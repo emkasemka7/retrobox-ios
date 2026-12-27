@@ -49,6 +49,20 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat w = self.tableView.bounds.size.width;
+    if (w > 0 && self.searchBar && fabs(self.searchBar.frame.size.width - w) > 0.5) {
+        self.searchBar.frame = CGRectMake(0, 0, w, 44.0);
+        self.tableView.tableHeaderView = self.searchBar;
+    }
+}
+
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)toInterfaceOrientation duration:(NSTimeInterval)duration {
+    [super willAnimateRotationToInterfaceOrientation:toInterfaceOrientation duration:duration];
+    [self.view setNeedsLayout];
+}
+
 - (void)applyTheme {
     RBThemeManager *tm = [RBThemeManager sharedManager];
     [tm applyToTableView:self.tableView];
