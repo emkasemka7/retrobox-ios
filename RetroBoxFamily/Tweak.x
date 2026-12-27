@@ -1,7 +1,9 @@
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #import "RBFConfigManager.h"
 #import "RBFTimeManager.h"
 #import "RBFLockOverlayWindow.h"
+
 @interface SBApplicationIcon : NSObject
 - (NSString *)applicationBundleID;
 @end
@@ -52,22 +54,34 @@ static BOOL RBFIsRestrictedBundle(NSString *bid) {
     return [cfg.blockedBundleIDs containsObject:bid];
 }
 
-%group SpringBoardHooks
+%group SBLaunchHooks
 
 %hook SpringBoard
 - (void)applicationDidFinishLaunching:(id)application {
     %orig;
-    [[RBFConfigManager sharedManager] reloadConfig];
-    [[RBFTimeManager sharedManager] startMonitoring];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [[RBFConfigManager sharedManager] reloadConfig];
+        [[RBFTimeManager sharedManager] startMonitoring];
+    });
 }
+%end
 
+%end
+
+%group SBMenuHooks
+
+%hook SpringBoard
 - (BOOL)_handleMenuButtonEvent {
-    if ([RBFConfigManager sharedManager].isActive && [[RBFLockOverlayWindow sharedOverlay] isShowing]) {
+    if ([RBFConfigManager sharedManager].isActive && [RBFLockOverlayWindow isCurrentlyShowing]) {
         return YES; // Swallow Home button while locked
     }
     return %orig;
 }
 %end
+
+%end
+
+%group SBIconUninstallHooks
 
 %hook SBIconController
 - (void)uninstallIcon:(id)icon animate:(BOOL)animate {
@@ -81,6 +95,10 @@ static BOOL RBFIsRestrictedBundle(NSString *bid) {
     %orig;
 }
 %end
+
+%end
+
+%group SBAppLaunchHooks
 
 %hook SBApplicationIcon
 - (void)launchFromLocation:(int)location {
@@ -133,9 +151,26 @@ static BOOL RBFIsRestrictedBundle(NSString *bid) {
     @autoreleasepool {
         NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
         if ([bid isEqualToString:@"com.apple.springboard"]) {
-            %init(SpringBoardHooks);
+            Class sbCls = objc_getClass("SpringBoard");
+            if (sbCls && [sbCls instancesRespondToSelector:@selector(applicationDidFinishLaunching:)]) {
+                %init(SBLaunchHooks);
+            }
+            if (sbCls && [sbCls instancesRespondToSelector:@selector(_handleMenuButtonEvent)]) {
+                %init(SBMenuHooks);
+            }
+            Class iconCtrlCls = objc_getClass("SBIconController");
+            if (iconCtrlCls && [iconCtrlCls instancesRespondToSelector:@selector(uninstallIcon:animate:)]) {
+                %init(SBIconUninstallHooks);
+            }
+            Class appIconCls = objc_getClass("SBApplicationIcon");
+            if (appIconCls && [appIconCls instancesRespondToSelector:@selector(launchFromLocation:)]) {
+                %init(SBAppLaunchHooks);
+            }
         } else if ([bid isEqualToString:@"com.apple.Preferences"]) {
-            %init(PreferencesHooks);
+            Class psCls = objc_getClass("PSListController");
+            if (psCls && [psCls instancesRespondToSelector:@selector(viewWillAppear:)]) {
+                %init(PreferencesHooks);
+            }
         }
     }
 }
