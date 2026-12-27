@@ -4,7 +4,7 @@ ARCHS = armv7 armv7s arm64
 include $(THEOS)/makefiles/common.mk
 
 BUNDLE_NAME = RetroBoxFamilyPrefs
-RetroBoxFamilyPrefs_FILES = RBFPrefsRootListController.m ../RBFConfigManager.m
+RetroBoxFamilyPrefs_FILES = RBFPrefsRootListController.m RBFAppPickerViewController.m ../RBFConfigManager.m
 RetroBoxFamilyPrefs_INSTALL_PATH = /Library/PreferenceBundles
 RetroBoxFamilyPrefs_FRAMEWORKS = UIKit Foundation
 RetroBoxFamilyPrefs_PRIVATE_FRAMEWORKS = Preferences
