@@ -3,7 +3,20 @@
 #import "RBFTimeManager.h"
 #import <QuartzCore/QuartzCore.h>
 
+@interface RBFLockOverlayViewController : UIViewController
+@end
+
+@implementation RBFLockOverlayViewController
+- (BOOL)shouldAutorotate {
+    return NO;
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskPortrait;
+}
+@end
+
 @interface RBFLockOverlayWindow ()
+@property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *reasonLabel;
 @property (nonatomic, strong) UILabel *pinDisplay;
 @property (nonatomic, strong) NSMutableString *enteredPIN;
@@ -28,57 +41,78 @@ static RBFLockOverlayWindow *gSharedOverlay = nil;
 }
 
 + (BOOL)isCurrentlyShowing {
-    return (gSharedOverlay != nil && gSharedOverlay.showing);
+    return (gSharedOverlay != nil && gSharedOverlay.showing && !gSharedOverlay.hidden);
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.windowLevel = UIWindowLevelAlert + 50.0;
+        self.windowLevel = UIWindowLevelAlert - 1.0;
         self.backgroundColor = [UIColor colorWithRed:0.10 green:0.12 blue:0.16 alpha:0.96];
         self.hidden = YES;
+        self.userInteractionEnabled = NO;
         self.enteredPIN = [NSMutableString string];
 
-        CGFloat w = frame.size.width;
-        UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(20, 60, w - 40, 34)];
-        title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-        title.textAlignment = NSTextAlignmentCenter;
-        title.font = [UIFont boldSystemFontOfSize:24.0];
-        title.textColor = [UIColor whiteColor];
-        title.backgroundColor = [UIColor clearColor];
-        title.text = @"RetroBox Family";
-        [self addSubview:title];
+        RBFLockOverlayViewController *vc = [[RBFLockOverlayViewController alloc] init];
+        vc.view.backgroundColor = [UIColor clearColor];
+        vc.view.frame = self.bounds;
+        vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.rootViewController = vc;
 
-        self.reasonLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, 100, w - 48, 46)];
+        CGFloat w = frame.size.width;
+        self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 44, w - 40, 34)];
+        self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        self.titleLabel.textAlignment = NSTextAlignmentCenter;
+        self.titleLabel.font = [UIFont boldSystemFontOfSize:24.0];
+        self.titleLabel.textColor = [UIColor whiteColor];
+        self.titleLabel.backgroundColor = [UIColor clearColor];
+        self.titleLabel.text = @"RetroBox Family";
+        [vc.view addSubview:self.titleLabel];
+
+        self.reasonLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, 84, w - 48, 46)];
         self.reasonLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         self.reasonLabel.textAlignment = NSTextAlignmentCenter;
         self.reasonLabel.numberOfLines = 2;
         self.reasonLabel.font = [UIFont systemFontOfSize:15.0];
         self.reasonLabel.textColor = [UIColor colorWithWhite:0.86 alpha:1.0];
         self.reasonLabel.backgroundColor = [UIColor clearColor];
-        [self addSubview:self.reasonLabel];
+        [vc.view addSubview:self.reasonLabel];
 
-        self.pinDisplay = [[UILabel alloc] initWithFrame:CGRectMake(40, 156, w - 80, 36)];
+        self.pinDisplay = [[UILabel alloc] initWithFrame:CGRectMake(40, 138, w - 80, 36)];
         self.pinDisplay.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         self.pinDisplay.textAlignment = NSTextAlignmentCenter;
         self.pinDisplay.font = [UIFont boldSystemFontOfSize:26.0];
         self.pinDisplay.textColor = [UIColor whiteColor];
         self.pinDisplay.backgroundColor = [UIColor clearColor];
         self.pinDisplay.text = @"○ ○ ○ ○";
-        [self addSubview:self.pinDisplay];
+        [vc.view addSubview:self.pinDisplay];
 
-        [self buildKeypad];
-        [self buildOptionsPanel];
+        [self buildKeypadInView:vc.view];
+        [self buildOptionsPanelInView:vc.view];
     }
     return self;
 }
 
-- (void)buildKeypad {
-    CGFloat w = self.bounds.size.width;
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.showing || self.hidden || !self.userInteractionEnabled) {
+        return nil;
+    }
+    return [super hitTest:point withEvent:event];
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.showing || self.hidden || !self.userInteractionEnabled) {
+        return NO;
+    }
+    return [super pointInside:point withEvent:event];
+}
+
+- (void)buildKeypadInView:(UIView *)container {
+    CGFloat w = container.bounds.size.width;
     CGFloat kw = 240.0;
-    self.keypadContainer = [[UIView alloc] initWithFrame:CGRectMake((w - kw) * 0.5, 208, kw, 250)];
+    self.keypadContainer = [[UIView alloc] initWithFrame:CGRectMake((w - kw) * 0.5, 190, kw, 250)];
     self.keypadContainer.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
-    [self addSubview:self.keypadContainer];
+    [container addSubview:self.keypadContainer];
 
     NSArray *keys = @[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9", @"C", @"0", @"⌫"];
     for (NSInteger i = 0; i < (NSInteger)keys.count; i++) {
@@ -96,13 +130,13 @@ static RBFLockOverlayWindow *gSharedOverlay = nil;
     }
 }
 
-- (void)buildOptionsPanel {
-    CGFloat w = self.bounds.size.width;
+- (void)buildOptionsPanelInView:(UIView *)container {
+    CGFloat w = container.bounds.size.width;
     CGFloat ow = 260.0;
-    self.optionsContainer = [[UIView alloc] initWithFrame:CGRectMake((w - ow) * 0.5, 218, ow, 180)];
+    self.optionsContainer = [[UIView alloc] initWithFrame:CGRectMake((w - ow) * 0.5, 200, ow, 180)];
     self.optionsContainer.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
     self.optionsContainer.hidden = YES;
-    [self addSubview:self.optionsContainer];
+    [container addSubview:self.optionsContainer];
 
     NSArray *titles = @[@"+15 мин", @"+30 мин", @"Разблокировать на сегодня"];
     for (NSInteger i = 0; i < 3; i++) {
@@ -167,12 +201,21 @@ static RBFLockOverlayWindow *gSharedOverlay = nil;
 
 - (void)showWithReason:(NSString *)reason {
     dispatch_async(dispatch_get_main_queue(), ^{
-        self.frame = [[UIScreen mainScreen] bounds];
+        if (![RBFConfigManager sharedManager].isActive || [RBFTimeManager isDeviceLocked]) {
+            [self dismissLock];
+            return;
+        }
+        CGRect bounds = [[UIScreen mainScreen] bounds];
+        self.frame = bounds;
+        self.rootViewController.view.frame = bounds;
+        self.keypadContainer.frame = CGRectMake((bounds.size.width - 240.0) * 0.5, 190, 240.0, 250);
+        self.optionsContainer.frame = CGRectMake((bounds.size.width - 260.0) * 0.5, 200, 260.0, 180);
         self.reasonLabel.text = reason ?: @"Время использования истекло.";
         [self.enteredPIN setString:@""];
         [self updatePinDots];
         self.keypadContainer.hidden = NO;
         self.optionsContainer.hidden = YES;
+        self.userInteractionEnabled = YES;
         self.hidden = NO;
         self.showing = YES;
         [self makeKeyAndVisible];
@@ -181,13 +224,15 @@ static RBFLockOverlayWindow *gSharedOverlay = nil;
 
 - (void)dismissLock {
     dispatch_async(dispatch_get_main_queue(), ^{
-        self.hidden = YES;
         self.showing = NO;
+        self.userInteractionEnabled = NO;
+        self.hidden = YES;
+        [self resignKeyWindow];
     });
 }
 
 - (BOOL)isShowing {
-    return self.showing;
+    return (self.showing && !self.hidden);
 }
 
 @end
