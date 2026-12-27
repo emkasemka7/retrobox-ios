@@ -54,6 +54,21 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat w = self.tableView.bounds.size.width;
+    if (w > 0 && self.headerContainer && fabs(self.headerContainer.frame.size.width - w) > 0.5) {
+        CGRect hf = self.headerContainer.frame;
+        hf.size.width = w;
+        self.headerContainer.frame = hf;
+        self.headerTitle.frame = CGRectMake(100, 18, MAX(80.0, w - 114), 24);
+        self.headerDev.frame = CGRectMake(100, 44, MAX(80.0, w - 114), 18);
+        self.heroButton.frame = CGRectMake(16, 98, MAX(120.0, w - 32), 34);
+        self.heroSubtitle.frame = CGRectMake(16, 134, MAX(120.0, w - 32), 16);
+        self.tableView.tableHeaderView = self.headerContainer;
+    }
+}
+
 - (void)setupHeader {
     CGFloat w = self.view.bounds.size.width;
     self.headerContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 152)];
