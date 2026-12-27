@@ -72,7 +72,7 @@ static BOOL RBFIsRestrictedBundle(NSString *bid) {
 
 %hook SpringBoard
 - (BOOL)_handleMenuButtonEvent {
-    if ([RBFConfigManager sharedManager].isActive && [RBFLockOverlayWindow isCurrentlyShowing]) {
+    if ([RBFConfigManager sharedManager].isActive && [RBFLockOverlayWindow isCurrentlyShowing] && ![RBFTimeManager isDeviceLocked]) {
         return YES; // Swallow Home button while locked
     }
     return %orig;
