@@ -2,14 +2,10 @@
 #import "RBFConfigManager.h"
 #import "RBFLockOverlayWindow.h"
 #import <UIKit/UIKit.h>
-#import <time.h>
+#import <QuartzCore/QuartzCore.h>
 
 static NSTimeInterval RBFMonotonicSeconds(void) {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
-        return (NSTimeInterval)ts.tv_sec + (NSTimeInterval)ts.tv_nsec / 1e9;
-    }
-    return [[NSDate date] timeIntervalSinceReferenceDate];
+    return CACurrentMediaTime();
 }
 
 @interface RBFTimeManager ()
@@ -41,14 +37,16 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
 }
 
 - (void)startMonitoring {
-    if (self.timer) return;
-    self.lastTickMono = RBFMonotonicSeconds();
-    self.lastDayOrdinal = [self currentDayOrdinal];
-    self.timer = [NSTimer scheduledTimerWithTimeInterval:15.0
-                                                  target:self
-                                                selector:@selector(tick)
-                                                userInfo:nil
-                                                 repeats:YES];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.timer) return;
+        self.lastTickMono = RBFMonotonicSeconds();
+        self.lastDayOrdinal = [self currentDayOrdinal];
+        self.timer = [NSTimer scheduledTimerWithTimeInterval:15.0
+                                                      target:self
+                                                    selector:@selector(tick)
+                                                    userInfo:nil
+                                                     repeats:YES];
+    });
 }
 
 - (BOOL)isOutsideAllowedSchedule:(RBFConfigManager *)cfg {
@@ -66,7 +64,7 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
     RBFConfigManager *cfg = [RBFConfigManager sharedManager];
     if (!cfg.isActive) {
         self.currentLockReason = nil;
-        [[RBFLockOverlayWindow sharedOverlay] dismissLock];
+        [[RBFLockOverlayWindow existingOverlay] dismissLock];
         return;
     }
 
@@ -81,7 +79,7 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
 
     if (self.unlockedForToday) {
         self.currentLockReason = nil;
-        [[RBFLockOverlayWindow sharedOverlay] dismissLock];
+        [[RBFLockOverlayWindow existingOverlay] dismissLock];
         return;
     }
 
@@ -122,7 +120,7 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
     }
 
     self.currentLockReason = nil;
-    [[RBFLockOverlayWindow sharedOverlay] dismissLock];
+    [[RBFLockOverlayWindow existingOverlay] dismissLock];
 }
 
 - (BOOL)isCurrentlyLocked {
@@ -137,13 +135,13 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
     self.bonusSeconds += (NSTimeInterval)minutes * 60.0;
     self.warningShown = NO;
     self.currentLockReason = nil;
-    [[RBFLockOverlayWindow sharedOverlay] dismissLock];
+    [[RBFLockOverlayWindow existingOverlay] dismissLock];
 }
 
 - (void)unlockForToday {
     self.unlockedForToday = YES;
     self.currentLockReason = nil;
-    [[RBFLockOverlayWindow sharedOverlay] dismissLock];
+    [[RBFLockOverlayWindow existingOverlay] dismissLock];
 }
 
 @end
