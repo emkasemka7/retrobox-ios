@@ -3,6 +3,7 @@
 @interface RBFTimeManager : NSObject
 
 + (instancetype)sharedManager;
++ (BOOL)isDeviceLocked;
 
 - (void)startMonitoring;
 - (void)tick;
