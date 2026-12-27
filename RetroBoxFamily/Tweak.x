@@ -2,6 +2,12 @@
 #import "RBFConfigManager.h"
 #import "RBFTimeManager.h"
 #import "RBFLockOverlayWindow.h"
+@interface SBApplicationIcon : NSObject
+- (NSString *)applicationBundleID;
+@end
+
+@interface PSListController : UIViewController
+@end
 
 @interface RBFPINPromptDelegate : NSObject <UIAlertViewDelegate>
 @property (nonatomic, copy) void (^completion)(BOOL allowed);
