@@ -1,4 +1,5 @@
 #import "RBFPrefsRootListController.h"
+#import "RBFAppPickerViewController.h"
 #import "../RBFConfigManager.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <Preferences/PSSpecifier.h>
@@ -49,6 +50,17 @@ static NSArray *RBFParseBundleIDsText(NSString *text) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self loadPrefsFromDisk];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self loadPrefsFromDisk];
+    [self reloadSpecifiers];
+}
+
+- (void)openAppPicker {
+    RBFAppPickerViewController *picker = [[RBFAppPickerViewController alloc] initWithStyle:UITableViewStyleGrouped];
+    [self.navigationController pushViewController:picker animated:YES];
 }
 
 - (NSArray *)specifiers {
