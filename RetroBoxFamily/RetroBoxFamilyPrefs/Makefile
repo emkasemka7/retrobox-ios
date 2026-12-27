@@ -8,6 +8,7 @@ RetroBoxFamilyPrefs_FILES = RBFPrefsRootListController.m ../RBFConfigManager.m
 RetroBoxFamilyPrefs_INSTALL_PATH = /Library/PreferenceBundles
 RetroBoxFamilyPrefs_FRAMEWORKS = UIKit Foundation
 RetroBoxFamilyPrefs_PRIVATE_FRAMEWORKS = Preferences
+RetroBoxFamilyPrefs_LIBRARIES = c++abi
 RetroBoxFamilyPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 ifeq ($(THEOS_CURRENT_ARCH),armv7)
 RetroBoxFamilyPrefs_CFLAGS += -mno-thumb
