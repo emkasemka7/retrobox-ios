@@ -111,7 +111,7 @@ jobs:
       - name: Build RetroBoxHelper and RetroBoxApp (.deb)
         run: |
           python3 -c '
-          for p in ["RetroBoxHelper/control", "RetroBoxApp/control"]:
+          for p in ["RetroBoxHelper/control", "RetroBoxApp/control", "RetroBoxFamily/control"]:
               s = open(p, "r").read()
               if not s.endswith("\n"):
                   open(p, "w").write(s + "\n")
@@ -120,12 +120,14 @@ jobs:
           make clean package FINALPACKAGE=1 TARGET=iphone:clang:10.3:6.0
           cd ../RetroBoxApp
           make clean package FINALPACKAGE=1 TARGET=iphone:clang:10.3:6.0
-
+          cd ../RetroBoxFamily
+          make clean package FINALPACKAGE=1 TARGET=iphone:clang:10.3:6.0
       - name: Build Cydia Repository files
         run: |
           mkdir -p _site/debs
           cp RetroBoxHelper/packages/*.deb _site/debs/
           cp RetroBoxApp/packages/*.deb _site/debs/
+          cp RetroBoxFamily/packages/*.deb _site/debs/
           if [ -f repo/Release ]; then
             cp repo/Release _site/Release
           else
