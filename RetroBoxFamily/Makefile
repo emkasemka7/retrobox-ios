@@ -7,6 +7,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = RetroBoxFamily
 RetroBoxFamily_FILES = Tweak.x RBFConfigManager.m RBFTimeManager.m RBFLockOverlayWindow.m
 RetroBoxFamily_FRAMEWORKS = UIKit Foundation QuartzCore CoreGraphics
+RetroBoxFamily_LIBRARIES = c++abi
 RetroBoxFamily_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 ifeq ($(THEOS_CURRENT_ARCH),armv7)
 RetroBoxFamily_CFLAGS += -mno-thumb
