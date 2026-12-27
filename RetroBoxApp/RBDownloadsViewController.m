@@ -121,7 +121,7 @@
         cell.detailTextLabel.text = dm.currentStatus;
 
         UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
-        bar.frame = CGRectMake(15, 58, self.view.bounds.size.width - 30, 4);
+        bar.frame = CGRectMake(15, 58, MAX(100.0, cell.contentView.bounds.size.width - 30), 4);
         bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         bar.progress = dm.progress;
         if ([bar respondsToSelector:@selector(setProgressTintColor:)]) {
