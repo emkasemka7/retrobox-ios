@@ -31,6 +31,19 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat w = self.tableView.bounds.size.width;
+    if (w > 0 && self.previewHeader && fabs(self.previewHeader.frame.size.width - w) > 0.5) {
+        CGRect hf = self.previewHeader.frame;
+        hf.size.width = w;
+        self.previewHeader.frame = hf;
+        self.previewCell.frame = CGRectMake(0, 24, w, [[RBThemeManager sharedManager] appRowHeight]);
+        [self.previewCell setNeedsLayout];
+        self.tableView.tableHeaderView = self.previewHeader;
+    }
+}
+
 - (void)setupPreviewHeader {
     CGFloat w = self.view.bounds.size.width;
     RBThemeManager *tm = [RBThemeManager sharedManager];
@@ -52,7 +65,7 @@
     self.previewCell.frame = CGRectMake(0, 24, w, rowH);
     self.previewCell.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.previewCell.selectionStyle = UITableViewCellSelectionStyleNone;
-    self.previewCell.titleLabel.text = @"RetroBox 1.2";
+    self.previewCell.titleLabel.text = @"RetroBox 1.3";
     self.previewCell.subtitleLabel.text = @"Классический каталог .ipa";
     [self.previewCell setBadgeText:@"ВЕРСИИ"];
     self.previewCell.iconView.image = [tm appIconPlaceholder];
