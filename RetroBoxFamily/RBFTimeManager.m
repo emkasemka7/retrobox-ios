@@ -3,9 +3,36 @@
 #import "RBFLockOverlayWindow.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 static NSTimeInterval RBFMonotonicSeconds(void) {
     return CACurrentMediaTime();
+}
+
+static BOOL RBFCheckDeviceLockedOrScreenOff(void) {
+    Class lsCls = objc_getClass("SBLockScreenManager");
+    if (lsCls && [lsCls respondsToSelector:@selector(sharedInstance)]) {
+        id lsMgr = [lsCls performSelector:@selector(sharedInstance)];
+        if (lsMgr && [lsMgr respondsToSelector:@selector(isUILocked)]) {
+            BOOL (*msgSendBool)(id, SEL) = (BOOL (*)(id, SEL))objc_msgSend;
+            if (msgSendBool(lsMgr, @selector(isUILocked))) {
+                return YES;
+            }
+        }
+    }
+
+    Class blCls = objc_getClass("SBBacklightController");
+    if (blCls && [blCls respondsToSelector:@selector(sharedInstance)]) {
+        id blMgr = [blCls performSelector:@selector(sharedInstance)];
+        if (blMgr && [blMgr respondsToSelector:@selector(screenIsOn)]) {
+            BOOL (*msgSendBool)(id, SEL) = (BOOL (*)(id, SEL))objc_msgSend;
+            if (!msgSendBool(blMgr, @selector(screenIsOn))) {
+                return YES;
+            }
+        }
+    }
+
+    return NO;
 }
 
 @interface RBFTimeManager ()
@@ -28,6 +55,10 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
         inst = [[self alloc] init];
     });
     return inst;
+}
+
++ (BOOL)isDeviceLocked {
+    return RBFCheckDeviceLockedOrScreenOff();
 }
 
 - (NSInteger)currentDayOrdinal {
@@ -64,6 +95,13 @@ static NSTimeInterval RBFMonotonicSeconds(void) {
     RBFConfigManager *cfg = [RBFConfigManager sharedManager];
     if (!cfg.isActive) {
         self.currentLockReason = nil;
+        [[RBFLockOverlayWindow existingOverlay] dismissLock];
+        return;
+    }
+
+    // Never count time or show overlay while device is locked or screen is off
+    if (RBFCheckDeviceLockedOrScreenOff()) {
+        self.lastTickMono = RBFMonotonicSeconds();
         [[RBFLockOverlayWindow existingOverlay] dismissLock];
         return;
     }
