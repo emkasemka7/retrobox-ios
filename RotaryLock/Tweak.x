@@ -16,11 +16,13 @@
 @interface RLKeypadBridge : NSObject <RotaryDialViewDelegate>
 @property (nonatomic, weak) UIView *passcodeView;
 @property (nonatomic, assign) BOOL isLegacyIOS6;
+- (void)handleCancelOrDeleteTap:(UIButton *)sender;
 @end
 
 static char kRLDialViewKey;
 static char kRLBridgeKey;
 static char kRLSetupScheduledKey;
+static char kRLCancelButtonKey;
 
 static Ivar RLFindIvar(Class cls, const char *name) {
     Class cur = cls;
@@ -32,54 +34,11 @@ static Ivar RLFindIvar(Class cls, const char *name) {
     return NULL;
 }
 
-static UIView *RLGetViewIvar(UIView *owner, const char *name) {
-    if (!owner || !name) return nil;
-    Ivar ivar = RLFindIvar([owner class], name);
+static id RLGetIvarObject(id obj, const char *name) {
+    if (!obj || !name) return nil;
+    Ivar ivar = RLFindIvar([obj class], name);
     if (!ivar) return nil;
-    id obj = object_getIvar(owner, ivar);
-    if ([obj isKindOfClass:[UIView class]]) {
-        return (UIView *)obj;
-    }
-    return nil;
-}
-
-static BOOL RLIsProtectedPasscodeSubview(UIView *v,
-                                         UIView *entryField,
-                                         UIView *statusTitleView,
-                                         UIView *cancelButton,
-                                         UIView *emergencyButton) {
-    if (!v) return YES;
-    if ([v isKindOfClass:[RotaryDialView class]]) return YES;
-    if ([v isKindOfClass:[UILabel class]]) return YES;
-    if (v == entryField || v == statusTitleView || v == cancelButton || v == emergencyButton) return YES;
-    return NO;
-}
-
-static void RLHideBackdropViewsInHierarchy(UIView *root,
-                                           UIView *entryField,
-                                           UIView *statusTitleView,
-                                           UIView *cancelButton,
-                                           UIView *emergencyButton) {
-    if (!root) return;
-    NSArray *subs = [root.subviews copy];
-    for (UIView *sub in subs) {
-        if (!sub) continue;
-        if (RLIsProtectedPasscodeSubview(sub, entryField, statusTitleView, cancelButton, emergencyButton)) {
-            continue;
-        }
-        NSString *cls = NSStringFromClass([sub class]) ?: @"";
-        if ([cls rangeOfString:@"_UIBackdropView"].location != NSNotFound ||
-            [cls rangeOfString:@"UIVisualEffectView"].location != NSNotFound ||
-            [cls rangeOfString:@"SBWallpaperEffectView"].location != NSNotFound ||
-            [cls rangeOfString:@"BlurView"].location != NSNotFound) {
-            sub.hidden = YES;
-            sub.alpha = 0.0;
-            continue;
-        }
-        if (sub.subviews.count > 0) {
-            RLHideBackdropViewsInHierarchy(sub, entryField, statusTitleView, cancelButton, emergencyButton);
-        }
-    }
+    return object_getIvar(obj, ivar);
 }
 
 static BOOL RLIsNumberPadView(UIView *v) {
@@ -98,10 +57,32 @@ static BOOL RLIsNumberPadView(UIView *v) {
     return NO;
 }
 
+static BOOL RLIsBackdropOrBlurView(UIView *v) {
+    if (!v) return NO;
+    NSString *cls = NSStringFromClass([v class]) ?: @"";
+    return ([cls rangeOfString:@"_UIBackdropView"].location != NSNotFound ||
+            [cls rangeOfString:@"UIVisualEffectView"].location != NSNotFound ||
+            [cls rangeOfString:@"SBWallpaperEffectView"].location != NSNotFound ||
+            [cls rangeOfString:@"BlurView"].location != NSNotFound);
+}
+
+static BOOL RLIsProtectedControl(UIView *v, UIView *pv) {
+    if (!v || !pv) return NO;
+    id entry = RLGetIvarObject(pv, "_entryField");
+    id status = RLGetIvarObject(pv, "_statusTitleView");
+    id cancel = RLGetIvarObject(pv, "_cancelButton");
+    id emerg = RLGetIvarObject(pv, "_emergencyCallButton");
+    id customCancel = objc_getAssociatedObject(pv, &kRLCancelButtonKey);
+    id dial = objc_getAssociatedObject(pv, &kRLDialViewKey);
+    return (v == entry || v == status || v == cancel || v == emerg || v == customCancel || v == dial);
+}
+
 static UIView *RLFindNumberPadInHierarchy(UIView *root) {
     if (!root) return nil;
-    UIView *pad = RLGetViewIvar(root, "_numberPad");
-    if (pad) return pad;
+    id pad = RLGetIvarObject(root, "_numberPad");
+    if ([pad isKindOfClass:[UIView class]]) {
+        return (UIView *)pad;
+    }
     NSArray *subs = [root.subviews copy];
     for (UIView *sub in subs) {
         if (!sub || [sub isKindOfClass:[RotaryDialView class]]) continue;
@@ -114,11 +95,27 @@ static UIView *RLFindNumberPadInHierarchy(UIView *root) {
     return nil;
 }
 
-static void RLHideStandardKeypadButtonsInView(UIView *root) {
-    if (!root) return;
+static void RLClearBackdropViews(UIView *root, UIView *pv) {
+    if (!root || !pv) return;
     NSArray *subs = [root.subviews copy];
     for (UIView *sub in subs) {
-        if (!sub || [sub isKindOfClass:[RotaryDialView class]]) continue;
+        if (!sub || RLIsProtectedControl(sub, pv)) continue;
+        if (RLIsBackdropOrBlurView(sub)) {
+            sub.hidden = YES;
+            sub.alpha = 0.0;
+            continue;
+        }
+        if (sub.subviews.count > 0 && !RLIsNumberPadView(sub)) {
+            RLClearBackdropViews(sub, pv);
+        }
+    }
+}
+
+static void RLHideStandardKeypadButtonsInView(UIView *root, UIView *pv) {
+    if (!root || !pv) return;
+    NSArray *subs = [root.subviews copy];
+    for (UIView *sub in subs) {
+        if (!sub || RLIsProtectedControl(sub, pv)) continue;
         NSString *cls = NSStringFromClass([sub class]) ?: @"";
         if ([cls rangeOfString:@"TPNumberPad"].location != NSNotFound ||
             [cls rangeOfString:@"SBPasscodeNumberPadButton"].location != NSNotFound ||
@@ -140,9 +137,61 @@ static void RLHideStandardKeypadButtonsInView(UIView *root) {
             continue;
         }
         if (sub.subviews.count > 0) {
-            RLHideStandardKeypadButtonsInView(sub);
+            RLHideStandardKeypadButtonsInView(sub, pv);
         }
     }
+}
+
+// Map TelephonyUI TPNumberPadCharacter enum to exact digit string.
+// IMPORTANT: TPNumberPadCharacter is 0-indexed for 1..9 and 10 for 0!
+// (0->"1", 1->"2", 2->"3", 3->"4", 4->"5", 5->"6", 6->"7", 7->"8", 8->"9", 10->"0")
+static NSString *RLDigitStringFromTPCharacter(NSInteger ch) {
+    switch (ch) {
+        case 0:  return @"1";
+        case 1:  return @"2";
+        case 2:  return @"3";
+        case 3:  return @"4";
+        case 4:  return @"5";
+        case 5:  return @"6";
+        case 6:  return @"7";
+        case 7:  return @"8";
+        case 8:  return @"9";
+        case 10: return @"0";
+        default: return nil;
+    }
+}
+
+static BOOL RLButtonMatchesDigit(id btn, NSString *digit) {
+    if (!btn || digit.length == 0) return NO;
+
+    // 1. Most reliable on iOS 7-10: stringCharacter returns @"1".."9", @"0" directly.
+    SEL strCharSel = NSSelectorFromString(@"stringCharacter");
+    if ([btn respondsToSelector:strCharSel]) {
+        id sc = ((id (*)(id, SEL))objc_msgSend)(btn, strCharSel);
+        if ([sc isKindOfClass:[NSString class]] && [(NSString *)sc isEqualToString:digit]) {
+            return YES;
+        }
+    }
+
+    // 2. Map TPNumberPadCharacter enum properly (0="1", 1="2", ..., 8="9", 10="0").
+    SEL charSel = @selector(character);
+    if ([btn respondsToSelector:charSel]) {
+        NSInteger ch = (NSInteger)((unsigned int (*)(id, SEL))objc_msgSend)(btn, charSel);
+        NSString *mapped = RLDigitStringFromTPCharacter(ch);
+        if (mapped && [mapped isEqualToString:digit]) {
+            return YES;
+        }
+    }
+
+    // 3. Fallback: UIButton normal title.
+    if ([btn isKindOfClass:[UIButton class]]) {
+        NSString *t = [(UIButton *)btn titleForState:UIControlStateNormal];
+        if (t && [t isEqualToString:digit]) {
+            return YES;
+        }
+    }
+
+    return NO;
 }
 
 static void RLFeedDigitIOS7To10(UIView *passcodeView, NSString *digit) {
@@ -156,29 +205,15 @@ static void RLFeedDigitIOS7To10(UIView *passcodeView, NSString *digit) {
             if ([obj isKindOfClass:[NSArray class]]) btns = (NSArray *)obj;
         }
         if (!btns) {
-            Ivar btnsIvar = RLFindIvar([pad class], "_buttons");
-            if (btnsIvar) {
-                id obj = object_getIvar(pad, btnsIvar);
-                if ([obj isKindOfClass:[NSArray class]]) btns = (NSArray *)obj;
-            }
+            id obj = RLGetIvarObject(pad, "_buttons");
+            if ([obj isKindOfClass:[NSArray class]]) btns = (NSArray *)obj;
         }
     }
 
     SEL keyDownSel = @selector(passcodeLockNumberPad:keyDown:);
     if (pad && btns && [passcodeView respondsToSelector:keyDownSel]) {
-        NSInteger target = [digit integerValue];
         for (id btn in btns) {
-            if (!btn) continue;
-            BOOL matched = NO;
-            if ([btn respondsToSelector:@selector(character)]) {
-                NSInteger tag = ((NSInteger (*)(id, SEL))objc_msgSend)(btn, @selector(character));
-                if (tag == target) matched = YES;
-            }
-            if (!matched && [btn isKindOfClass:[UIButton class]]) {
-                NSString *t = [(UIButton *)btn titleForState:UIControlStateNormal];
-                if (t && [t isEqualToString:digit]) matched = YES;
-            }
-            if (matched) {
+            if (RLButtonMatchesDigit(btn, digit)) {
                 ((void (*)(id, SEL, id, id))objc_msgSend)(passcodeView, keyDownSel, pad, btn);
                 SEL keyUpSel = @selector(passcodeLockNumberPad:keyUp:);
                 if ([passcodeView respondsToSelector:keyUpSel]) {
@@ -189,19 +224,52 @@ static void RLFeedDigitIOS7To10(UIView *passcodeView, NSString *digit) {
         }
     }
 
+    // Only use fallbacks if keyDown: wasn't sent (prevents double-entry).
     SEL hitSel = NSSelectorFromString(@"_numberPadButtonHit:");
     if ([passcodeView respondsToSelector:hitSel]) {
         ((void (*)(id, SEL, id))objc_msgSend)(passcodeView, hitSel, digit);
         return;
     }
 
-    SEL entrySel = NSSelectorFromString(@"_entryField");
-    if ([passcodeView respondsToSelector:entrySel]) {
-        id field = ((id (*)(id, SEL))objc_msgSend)(passcodeView, entrySel);
-        if (field && [field respondsToSelector:@selector(appendString:)]) {
-            ((void (*)(id, SEL, id))objc_msgSend)(field, @selector(appendString:), digit);
+    id field = RLGetIvarObject(passcodeView, "_entryField");
+    if (field && [field respondsToSelector:@selector(appendString:)]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(field, @selector(appendString:), digit);
+    }
+}
+
+static void RLHandleCancelOrDeleteIOS7To10(UIView *passcodeView) {
+    if (!passcodeView) return;
+    UIView *pad = RLFindNumberPadInHierarchy(passcodeView);
+    id entry = RLGetIvarObject(passcodeView, "_entryField");
+
+    // If digits are currently entered, delete the last digit; otherwise trigger Cancel.
+    BOOL hasDigits = NO;
+    if (entry && [entry respondsToSelector:@selector(stringValue)]) {
+        id sv = ((id (*)(id, SEL))objc_msgSend)(entry, @selector(stringValue));
+        if ([sv isKindOfClass:[NSString class]] && [(NSString *)sv length] > 0) {
+            hasDigits = YES;
+        }
+    }
+
+    if (hasDigits) {
+        SEL backSel = NSSelectorFromString(@"passcodeLockNumberPadBackspaceButtonHit:");
+        if ([passcodeView respondsToSelector:backSel]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(passcodeView, backSel, pad);
             return;
         }
+        if (entry && [entry respondsToSelector:@selector(deleteLastCharacter)]) {
+            ((void (*)(id, SEL))objc_msgSend)(entry, @selector(deleteLastCharacter));
+            return;
+        }
+    }
+
+    SEL cancelSel = NSSelectorFromString(@"passcodeLockNumberPadCancelButtonHit:");
+    if ([passcodeView respondsToSelector:cancelSel]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(passcodeView, cancelSel, pad);
+        return;
+    }
+    if (entry && [entry respondsToSelector:@selector(reset)]) {
+        ((void (*)(id, SEL))objc_msgSend)(entry, @selector(reset));
     }
 }
 
@@ -222,6 +290,14 @@ static void RLFeedDigitIOS6(UIView *lockView, NSString *digit) {
         RLFeedDigitIOS7To10(pv, digit);
     }
 }
+
+- (void)handleCancelOrDeleteTap:(UIButton *)sender {
+    UIView *pv = self.passcodeView;
+    if (!pv) return;
+    if (!self.isLegacyIOS6) {
+        RLHandleCancelOrDeleteIOS7To10(pv);
+    }
+}
 @end
 
 static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
@@ -230,26 +306,20 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     CGFloat h = pv.bounds.size.height;
     if (w < 120.0 || h < 180.0) return;
 
+    // Clear blurry/opaque backdrop behind the dial without hiding dots or buttons.
     pv.backgroundColor = [UIColor clearColor];
     pv.opaque = NO;
-
-    UIView *bgView = RLGetViewIvar(pv, "_backgroundView");
-    if (bgView) {
+    UIView *bgView = RLGetIvarObject(pv, "_backgroundView");
+    if ([bgView isKindOfClass:[UIView class]]) {
         bgView.hidden = YES;
         bgView.alpha = 0.0;
     }
-    UIView *blurView = RLGetViewIvar(pv, "_blurView");
-    if (blurView) {
+    UIView *blurView = RLGetIvarObject(pv, "_blurView");
+    if ([blurView isKindOfClass:[UIView class]]) {
         blurView.hidden = YES;
         blurView.alpha = 0.0;
     }
-
-    UIView *entryField = RLGetViewIvar(pv, "_entryField");
-    UIView *statusTitleView = RLGetViewIvar(pv, "_statusTitleView");
-    UIView *cancelButton = RLGetViewIvar(pv, "_cancelButton");
-    UIView *emergencyButton = RLGetViewIvar(pv, "_emergencyCallButton");
-
-    RLHideBackdropViewsInHierarchy(pv, entryField, statusTitleView, cancelButton, emergencyButton);
+    RLClearBackdropViews(pv, pv);
 
     UIView *numberPad = RLFindNumberPadInHierarchy(pv);
     if (numberPad && numberPad != pv) {
@@ -257,12 +327,13 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
         numberPad.alpha = 0.0;
         numberPad.userInteractionEnabled = NO;
     }
-    RLHideStandardKeypadButtonsInView(pv);
+    RLHideStandardKeypadButtonsInView(pv, pv);
 
     RotaryDialView *dial = objc_getAssociatedObject(pv, &kRLDialViewKey);
+    RLKeypadBridge *bridge = objc_getAssociatedObject(pv, &kRLBridgeKey);
     if (!dial) {
         dial = [[RotaryDialView alloc] initWithFrame:pv.bounds];
-        RLKeypadBridge *bridge = [[RLKeypadBridge alloc] init];
+        bridge = [[RLKeypadBridge alloc] init];
         bridge.passcodeView = pv;
         bridge.isLegacyIOS6 = isLegacyIOS6;
         dial.delegate = bridge;
@@ -271,63 +342,55 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
         [pv addSubview:dial];
     }
 
-    // Size the rotary dial to fill available vertical space between _entryField (+16pt)
-    // and bottom Cancel/Emergency buttons (-16pt), falling back to safe ratios if not found.
-    BOOL hasTop = NO;
-    CGFloat topY = 0.0;
-    if (entryField && entryField.superview && !entryField.hidden && entryField.bounds.size.height > 0.0) {
-        CGRect entryInPV = [pv convertRect:entryField.bounds fromView:entryField];
-        if (!CGRectIsEmpty(entryInPV) && CGRectGetMaxY(entryInPV) > 0.0 && CGRectGetMaxY(entryInPV) < h * 0.65) {
-            topY = CGRectGetMaxY(entryInPV) + 16.0;
-            hasTop = YES;
-        }
+    // Add a clean fallback Cancel/Delete button below the dial (iOS 7-8 keeps Cancel inside _numberPad).
+    UIButton *cancelBtn = objc_getAssociatedObject(pv, &kRLCancelButtonKey);
+    if (!cancelBtn && !isLegacyIOS6) {
+        cancelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+        [cancelBtn setTitle:@"Cancel / ⌫" forState:UIControlStateNormal];
+        [cancelBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [cancelBtn setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateHighlighted];
+        cancelBtn.titleLabel.font = [UIFont systemFontOfSize:17.0];
+        cancelBtn.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
+        cancelBtn.layer.cornerRadius = 18.0;
+        cancelBtn.layer.borderWidth = 1.0;
+        cancelBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
+        [cancelBtn addTarget:bridge action:@selector(handleCancelOrDeleteTap:) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(pv, &kRLCancelButtonKey, cancelBtn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [pv addSubview:cancelBtn];
     }
-    if (!hasTop) {
-        if (h < 420.0) {
-            topY = 58.0;
-        } else if (h >= 740.0) {
-            topY = 152.0;
-        } else if (h >= 650.0) {
-            topY = 138.0;
-        } else {
-            topY = 104.0;
+
+    // Compute available vertical band between _entryField (dots) and bottom buttons.
+    CGFloat topLimit = (h < 420.0) ? 58.0 : ((h >= 740.0) ? 148.0 : ((h >= 650.0) ? 132.0 : 96.0));
+    CGFloat bottomReserve = (h < 420.0) ? 54.0 : 72.0;
+    CGFloat bottomLimit = h - bottomReserve;
+
+    UIView *entryField = RLGetIvarObject(pv, "_entryField");
+    if ([entryField isKindOfClass:[UIView class]] && entryField.superview && entryField.bounds.size.height > 0.0) {
+        CGRect ef = [pv convertRect:entryField.bounds fromView:entryField];
+        if (CGRectGetMaxY(ef) > 0.0 && CGRectGetMaxY(ef) < h * 0.55) {
+            topLimit = CGRectGetMaxY(ef) + 16.0;
         }
     }
 
-    BOOL hasBottom = NO;
-    CGFloat bottomY = h;
-    if (cancelButton && cancelButton.superview && !cancelButton.hidden && cancelButton.bounds.size.height > 0.0) {
-        CGRect btnInPV = [pv convertRect:cancelButton.bounds fromView:cancelButton];
-        CGFloat minY = CGRectGetMinY(btnInPV);
-        if (!CGRectIsEmpty(btnInPV) && minY > h * 0.5 && minY <= h) {
-            bottomY = MIN(bottomY, minY - 16.0);
-            hasBottom = YES;
+    UIView *sysCancel = RLGetIvarObject(pv, "_cancelButton");
+    UIView *sysEmerg = RLGetIvarObject(pv, "_emergencyCallButton");
+    if ([sysCancel isKindOfClass:[UIView class]] && sysCancel.superview && !sysCancel.hidden && sysCancel.bounds.size.height > 0.0) {
+        CGRect cf = [pv convertRect:sysCancel.bounds fromView:sysCancel];
+        if (CGRectGetMinY(cf) > h * 0.60) {
+            bottomLimit = MIN(bottomLimit, CGRectGetMinY(cf) - 16.0);
         }
     }
-    if (emergencyButton && emergencyButton.superview && !emergencyButton.hidden && emergencyButton.bounds.size.height > 0.0) {
-        CGRect btnInPV = [pv convertRect:emergencyButton.bounds fromView:emergencyButton];
-        CGFloat minY = CGRectGetMinY(btnInPV);
-        if (!CGRectIsEmpty(btnInPV) && minY > h * 0.5 && minY <= h) {
-            bottomY = MIN(bottomY, minY - 16.0);
-            hasBottom = YES;
-        }
-    }
-    if (!hasBottom) {
-        if (h < 420.0) {
-            bottomY = h - 38.0;
-        } else if (h >= 740.0) {
-            bottomY = h - 96.0;
-        } else if (h >= 650.0) {
-            bottomY = h - 88.0;
-        } else {
-            bottomY = h - 60.0;
+    if ([sysEmerg isKindOfClass:[UIView class]] && sysEmerg.superview && !sysEmerg.hidden && sysEmerg.bounds.size.height > 0.0) {
+        CGRect em = [pv convertRect:sysEmerg.bounds fromView:sysEmerg];
+        if (CGRectGetMinY(em) > h * 0.60) {
+            bottomLimit = MIN(bottomLimit, CGRectGetMinY(em) - 16.0);
         }
     }
 
-    CGFloat availH = MAX(140.0, bottomY - topY);
-    CGFloat dialSide = MIN(w * 0.90, availH * 0.95);
+    CGFloat availH = MAX(140.0, bottomLimit - topLimit);
+    CGFloat dialSide = MIN(w * 0.90, availH * 0.94);
     CGFloat dialX = floor((w - dialSide) * 0.5);
-    CGFloat dialY = floor(topY + (availH - dialSide) * 0.5);
+    CGFloat dialY = floor(topLimit + (availH - dialSide) * 0.5);
 
     dial.frame = CGRectMake(dialX, dialY, dialSide, dialSide);
     dial.hidden = NO;
@@ -335,6 +398,39 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     dial.userInteractionEnabled = YES;
     [pv bringSubviewToFront:dial];
     [dial setNeedsLayout];
+
+    if (cancelBtn) {
+        CGFloat btnW = 136.0;
+        CGFloat btnH = 38.0;
+        CGFloat btnY = MIN(h - btnH - 18.0, CGRectGetMaxY(dial.frame) + 14.0);
+        cancelBtn.frame = CGRectMake(floor((w - btnW) * 0.5), btnY, btnW, btnH);
+        cancelBtn.hidden = NO;
+        cancelBtn.alpha = 1.0;
+        [pv bringSubviewToFront:cancelBtn];
+    }
+
+    // Keep system dots, title, Cancel, and Emergency Call visible above the dial.
+    if ([entryField isKindOfClass:[UIView class]]) {
+        entryField.hidden = NO;
+        entryField.alpha = 1.0;
+        [pv bringSubviewToFront:entryField];
+    }
+    UIView *statusView = RLGetIvarObject(pv, "_statusTitleView");
+    if ([statusView isKindOfClass:[UIView class]]) {
+        statusView.hidden = NO;
+        statusView.alpha = 1.0;
+        [pv bringSubviewToFront:statusView];
+    }
+    if ([sysCancel isKindOfClass:[UIView class]] && sysCancel.superview == pv) {
+        sysCancel.hidden = NO;
+        sysCancel.alpha = 1.0;
+        [pv bringSubviewToFront:sysCancel];
+    }
+    if ([sysEmerg isKindOfClass:[UIView class]] && sysEmerg.superview == pv) {
+        sysEmerg.hidden = NO;
+        sysEmerg.alpha = 1.0;
+        [pv bringSubviewToFront:sysEmerg];
+    }
 }
 
 static void RLScheduleDeferredLayout(UIView *pv, BOOL isLegacyIOS6) {
