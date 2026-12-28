@@ -17,12 +17,15 @@
 @property (nonatomic, weak) UIView *passcodeView;
 @property (nonatomic, assign) BOOL isLegacyIOS6;
 - (void)handleCancelOrDeleteTap:(UIButton *)sender;
+- (void)handleToggleModeTap:(UIButton *)sender;
 @end
 
 static char kRLDialViewKey;
 static char kRLBridgeKey;
 static char kRLSetupScheduledKey;
 static char kRLCancelButtonKey;
+static char kRLToggleButtonKey;
+static char kRLUseStandardKeypadKey;
 
 static Ivar RLFindIvar(Class cls, const char *name) {
     Class cur = cls;
@@ -73,8 +76,9 @@ static BOOL RLIsProtectedControl(UIView *v, UIView *pv) {
     id cancel = RLGetIvarObject(pv, "_cancelButton");
     id emerg = RLGetIvarObject(pv, "_emergencyCallButton");
     id customCancel = objc_getAssociatedObject(pv, &kRLCancelButtonKey);
+    id toggleBtn = objc_getAssociatedObject(pv, &kRLToggleButtonKey);
     id dial = objc_getAssociatedObject(pv, &kRLDialViewKey);
-    return (v == entry || v == status || v == cancel || v == emerg || v == customCancel || v == dial);
+    return (v == entry || v == status || v == cancel || v == emerg || v == customCancel || v == toggleBtn || v == dial);
 }
 
 static UIView *RLFindNumberPadInHierarchy(UIView *root) {
@@ -111,7 +115,7 @@ static void RLClearBackdropViews(UIView *root, UIView *pv) {
     }
 }
 
-static void RLHideStandardKeypadButtonsInView(UIView *root, UIView *pv) {
+static void RLSetStandardKeypadHidden(UIView *root, UIView *pv, BOOL hidden) {
     if (!root || !pv) return;
     NSArray *subs = [root.subviews copy];
     for (UIView *sub in subs) {
@@ -122,22 +126,22 @@ static void RLHideStandardKeypadButtonsInView(UIView *root, UIView *pv) {
             [cls rangeOfString:@"TPRevealingRingView"].location != NSNotFound ||
             [cls rangeOfString:@"TPPhonePad"].location != NSNotFound ||
             [cls rangeOfString:@"SBUIPasscodeLockNumberPad"].location != NSNotFound) {
-            sub.hidden = YES;
-            sub.alpha = 0.0;
-            sub.userInteractionEnabled = NO;
+            sub.hidden = hidden;
+            sub.alpha = hidden ? 0.0 : 1.0;
+            sub.userInteractionEnabled = !hidden;
             continue;
         }
         if ([sub isKindOfClass:[UIButton class]]) {
             NSString *title = [(UIButton *)sub titleForState:UIControlStateNormal] ?: @"";
             if (title.length == 1 && [title rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]].location != NSNotFound) {
-                sub.hidden = YES;
-                sub.alpha = 0.0;
-                sub.userInteractionEnabled = NO;
+                sub.hidden = hidden;
+                sub.alpha = hidden ? 0.0 : 1.0;
+                sub.userInteractionEnabled = !hidden;
             }
             continue;
         }
         if (sub.subviews.count > 0) {
-            RLHideStandardKeypadButtonsInView(sub, pv);
+            RLSetStandardKeypadHidden(sub, pv, hidden);
         }
     }
 }
@@ -242,7 +246,6 @@ static void RLHandleCancelOrDeleteIOS7To10(UIView *passcodeView) {
     UIView *pad = RLFindNumberPadInHierarchy(passcodeView);
     id entry = RLGetIvarObject(passcodeView, "_entryField");
 
-    // If digits are currently entered, delete the last digit; otherwise trigger Cancel.
     BOOL hasDigits = NO;
     if (entry && [entry respondsToSelector:@selector(stringValue)]) {
         id sv = ((id (*)(id, SEL))objc_msgSend)(entry, @selector(stringValue));
@@ -280,6 +283,111 @@ static void RLFeedDigitIOS6(UIView *lockView, NSString *digit) {
     }
 }
 
+static void RLApplyKeypadMode(UIView *pv, BOOL animated) {
+    if (!pv) return;
+    BOOL useStandard = [objc_getAssociatedObject(pv, &kRLUseStandardKeypadKey) boolValue];
+    RotaryDialView *dial = objc_getAssociatedObject(pv, &kRLDialViewKey);
+    UIButton *cancelBtn = objc_getAssociatedObject(pv, &kRLCancelButtonKey);
+    UIButton *toggleBtn = objc_getAssociatedObject(pv, &kRLToggleButtonKey);
+    UIView *numberPad = RLFindNumberPadInHierarchy(pv);
+
+    void (^applyBlock)(void) = ^{
+        if (useStandard) {
+            if (numberPad && numberPad != pv) {
+                numberPad.hidden = NO;
+                numberPad.alpha = 1.0;
+                numberPad.userInteractionEnabled = YES;
+            }
+            RLSetStandardKeypadHidden(pv, pv, NO);
+            if (dial) {
+                dial.alpha = 0.0;
+                dial.userInteractionEnabled = NO;
+            }
+            if (cancelBtn) {
+                cancelBtn.alpha = 0.0;
+                cancelBtn.userInteractionEnabled = NO;
+            }
+            if (toggleBtn) {
+                [toggleBtn setTitle:@"Диск" forState:UIControlStateNormal];
+            }
+        } else {
+            if (numberPad && numberPad != pv) {
+                numberPad.hidden = YES;
+                numberPad.alpha = 0.0;
+                numberPad.userInteractionEnabled = NO;
+            }
+            RLSetStandardKeypadHidden(pv, pv, YES);
+            if (dial) {
+                dial.hidden = NO;
+                dial.alpha = 1.0;
+                dial.userInteractionEnabled = YES;
+                [pv bringSubviewToFront:dial];
+            }
+            if (cancelBtn) {
+                cancelBtn.hidden = NO;
+                cancelBtn.alpha = 1.0;
+                cancelBtn.userInteractionEnabled = YES;
+                [pv bringSubviewToFront:cancelBtn];
+            }
+            if (toggleBtn) {
+                [toggleBtn setTitle:@"Клавиатура" forState:UIControlStateNormal];
+            }
+        }
+
+        if (toggleBtn) {
+            toggleBtn.hidden = NO;
+            toggleBtn.alpha = 1.0;
+            toggleBtn.userInteractionEnabled = YES;
+            [pv bringSubviewToFront:toggleBtn];
+        }
+        UIView *entryField = RLGetIvarObject(pv, "_entryField");
+        if ([entryField isKindOfClass:[UIView class]]) {
+            entryField.hidden = NO;
+            entryField.alpha = 1.0;
+            [pv bringSubviewToFront:entryField];
+        }
+        UIView *statusView = RLGetIvarObject(pv, "_statusTitleView");
+        if ([statusView isKindOfClass:[UIView class]]) {
+            statusView.hidden = NO;
+            statusView.alpha = 1.0;
+            [pv bringSubviewToFront:statusView];
+        }
+        UIView *sysCancel = RLGetIvarObject(pv, "_cancelButton");
+        if ([sysCancel isKindOfClass:[UIView class]] && sysCancel.superview == pv) {
+            sysCancel.hidden = NO;
+            sysCancel.alpha = 1.0;
+            [pv bringSubviewToFront:sysCancel];
+        }
+        UIView *sysEmerg = RLGetIvarObject(pv, "_emergencyCallButton");
+        if ([sysEmerg isKindOfClass:[UIView class]] && sysEmerg.superview == pv) {
+            sysEmerg.hidden = NO;
+            sysEmerg.alpha = 1.0;
+            [pv bringSubviewToFront:sysEmerg];
+        }
+    };
+
+    if (animated) {
+        [UIView animateWithDuration:0.22
+                         animations:applyBlock
+                         completion:^(BOOL finished) {
+                             if (useStandard && dial) {
+                                 dial.hidden = YES;
+                             }
+                             if (useStandard && cancelBtn) {
+                                 cancelBtn.hidden = YES;
+                             }
+                         }];
+    } else {
+        applyBlock();
+        if (useStandard && dial) {
+            dial.hidden = YES;
+        }
+        if (useStandard && cancelBtn) {
+            cancelBtn.hidden = YES;
+        }
+    }
+}
+
 @implementation RLKeypadBridge
 - (void)rotaryDialView:(RotaryDialView *)dialView didSelectDigit:(NSString *)digit {
     UIView *pv = self.passcodeView;
@@ -298,6 +406,14 @@ static void RLFeedDigitIOS6(UIView *lockView, NSString *digit) {
         RLHandleCancelOrDeleteIOS7To10(pv);
     }
 }
+
+- (void)handleToggleModeTap:(UIButton *)sender {
+    UIView *pv = self.passcodeView;
+    if (!pv) return;
+    BOOL useStandard = ![objc_getAssociatedObject(pv, &kRLUseStandardKeypadKey) boolValue];
+    objc_setAssociatedObject(pv, &kRLUseStandardKeypadKey, @(useStandard), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    RLApplyKeypadMode(pv, YES);
+}
 @end
 
 static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
@@ -306,7 +422,6 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     CGFloat h = pv.bounds.size.height;
     if (w < 120.0 || h < 180.0) return;
 
-    // Clear blurry/opaque backdrop behind the dial without hiding dots or buttons.
     pv.backgroundColor = [UIColor clearColor];
     pv.opaque = NO;
     UIView *bgView = RLGetIvarObject(pv, "_backgroundView");
@@ -321,14 +436,6 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     }
     RLClearBackdropViews(pv, pv);
 
-    UIView *numberPad = RLFindNumberPadInHierarchy(pv);
-    if (numberPad && numberPad != pv) {
-        numberPad.hidden = YES;
-        numberPad.alpha = 0.0;
-        numberPad.userInteractionEnabled = NO;
-    }
-    RLHideStandardKeypadButtonsInView(pv, pv);
-
     RotaryDialView *dial = objc_getAssociatedObject(pv, &kRLDialViewKey);
     RLKeypadBridge *bridge = objc_getAssociatedObject(pv, &kRLBridgeKey);
     if (!dial) {
@@ -342,21 +449,38 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
         [pv addSubview:dial];
     }
 
-    // Add a clean fallback Cancel/Delete button below the dial (iOS 7-8 keeps Cancel inside _numberPad).
+    // Bottom-right fallback Cancel/Delete pill button (iOS 7-8 keeps Cancel inside _numberPad).
     UIButton *cancelBtn = objc_getAssociatedObject(pv, &kRLCancelButtonKey);
     if (!cancelBtn && !isLegacyIOS6) {
         cancelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
         [cancelBtn setTitle:@"Cancel / ⌫" forState:UIControlStateNormal];
         [cancelBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [cancelBtn setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateHighlighted];
-        cancelBtn.titleLabel.font = [UIFont systemFontOfSize:17.0];
-        cancelBtn.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
-        cancelBtn.layer.cornerRadius = 18.0;
+        cancelBtn.titleLabel.font = [UIFont systemFontOfSize:16.0];
+        cancelBtn.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
+        cancelBtn.layer.cornerRadius = 19.0;
         cancelBtn.layer.borderWidth = 1.0;
         cancelBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
         [cancelBtn addTarget:bridge action:@selector(handleCancelOrDeleteTap:) forControlEvents:UIControlEventTouchUpInside];
         objc_setAssociatedObject(pv, &kRLCancelButtonKey, cancelBtn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [pv addSubview:cancelBtn];
+    }
+
+    // Bottom-left toggle pill button: "Клавиатура" <-> "Диск".
+    UIButton *toggleBtn = objc_getAssociatedObject(pv, &kRLToggleButtonKey);
+    if (!toggleBtn) {
+        toggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+        [toggleBtn setTitle:@"Клавиатура" forState:UIControlStateNormal];
+        [toggleBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [toggleBtn setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateHighlighted];
+        toggleBtn.titleLabel.font = [UIFont systemFontOfSize:16.0];
+        toggleBtn.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.28];
+        toggleBtn.layer.cornerRadius = 19.0;
+        toggleBtn.layer.borderWidth = 1.0;
+        toggleBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
+        [toggleBtn addTarget:bridge action:@selector(handleToggleModeTap:) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(pv, &kRLToggleButtonKey, toggleBtn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [pv addSubview:toggleBtn];
     }
 
     // Compute available vertical band between _entryField (dots) and bottom buttons.
@@ -374,13 +498,13 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
 
     UIView *sysCancel = RLGetIvarObject(pv, "_cancelButton");
     UIView *sysEmerg = RLGetIvarObject(pv, "_emergencyCallButton");
-    if ([sysCancel isKindOfClass:[UIView class]] && sysCancel.superview && !sysCancel.hidden && sysCancel.bounds.size.height > 0.0) {
+    if ([sysCancel isKindOfClass:[UIView class]] && sysCancel.superview == pv && !sysCancel.hidden && sysCancel.bounds.size.height > 0.0) {
         CGRect cf = [pv convertRect:sysCancel.bounds fromView:sysCancel];
         if (CGRectGetMinY(cf) > h * 0.60) {
             bottomLimit = MIN(bottomLimit, CGRectGetMinY(cf) - 16.0);
         }
     }
-    if ([sysEmerg isKindOfClass:[UIView class]] && sysEmerg.superview && !sysEmerg.hidden && sysEmerg.bounds.size.height > 0.0) {
+    if ([sysEmerg isKindOfClass:[UIView class]] && sysEmerg.superview == pv && !sysEmerg.hidden && sysEmerg.bounds.size.height > 0.0) {
         CGRect em = [pv convertRect:sysEmerg.bounds fromView:sysEmerg];
         if (CGRectGetMinY(em) > h * 0.60) {
             bottomLimit = MIN(bottomLimit, CGRectGetMinY(em) - 16.0);
@@ -393,44 +517,17 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     CGFloat dialY = floor(topLimit + (availH - dialSide) * 0.5);
 
     dial.frame = CGRectMake(dialX, dialY, dialSide, dialSide);
-    dial.hidden = NO;
-    dial.alpha = 1.0;
-    dial.userInteractionEnabled = YES;
-    [pv bringSubviewToFront:dial];
     [dial setNeedsLayout];
 
+    CGFloat btnW = MIN(132.0, floor((w - 56.0) * 0.5));
+    CGFloat btnH = 38.0;
+    CGFloat btnY = MIN(h - btnH - 18.0, CGRectGetMaxY(dial.frame) + 14.0);
+    toggleBtn.frame = CGRectMake(20.0, btnY, btnW, btnH);
     if (cancelBtn) {
-        CGFloat btnW = 136.0;
-        CGFloat btnH = 38.0;
-        CGFloat btnY = MIN(h - btnH - 18.0, CGRectGetMaxY(dial.frame) + 14.0);
-        cancelBtn.frame = CGRectMake(floor((w - btnW) * 0.5), btnY, btnW, btnH);
-        cancelBtn.hidden = NO;
-        cancelBtn.alpha = 1.0;
-        [pv bringSubviewToFront:cancelBtn];
+        cancelBtn.frame = CGRectMake(w - btnW - 20.0, btnY, btnW, btnH);
     }
 
-    // Keep system dots, title, Cancel, and Emergency Call visible above the dial.
-    if ([entryField isKindOfClass:[UIView class]]) {
-        entryField.hidden = NO;
-        entryField.alpha = 1.0;
-        [pv bringSubviewToFront:entryField];
-    }
-    UIView *statusView = RLGetIvarObject(pv, "_statusTitleView");
-    if ([statusView isKindOfClass:[UIView class]]) {
-        statusView.hidden = NO;
-        statusView.alpha = 1.0;
-        [pv bringSubviewToFront:statusView];
-    }
-    if ([sysCancel isKindOfClass:[UIView class]] && sysCancel.superview == pv) {
-        sysCancel.hidden = NO;
-        sysCancel.alpha = 1.0;
-        [pv bringSubviewToFront:sysCancel];
-    }
-    if ([sysEmerg isKindOfClass:[UIView class]] && sysEmerg.superview == pv) {
-        sysEmerg.hidden = NO;
-        sysEmerg.alpha = 1.0;
-        [pv bringSubviewToFront:sysEmerg];
-    }
+    RLApplyKeypadMode(pv, NO);
 }
 
 static void RLScheduleDeferredLayout(UIView *pv, BOOL isLegacyIOS6) {
@@ -491,7 +588,7 @@ static void RLScanForKeypadViews(UIView *root, Class keypadCls) {
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
     if ([gestureRecognizer isKindOfClass:[UIPanGestureRecognizer class]]) {
         RotaryDialView *dial = objc_getAssociatedObject(self, &kRLDialViewKey);
-        if (dial && !dial.hidden) {
+        if (dial && !dial.hidden && dial.userInteractionEnabled) {
             CGPoint pt = [gestureRecognizer locationInView:self];
             if (CGRectContainsPoint(dial.frame, pt)) {
                 return NO;
