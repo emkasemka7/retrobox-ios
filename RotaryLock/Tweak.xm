@@ -144,15 +144,11 @@ static void RLFeedDigitIOS6(UIView *lockView, NSString *digit) {
 - (void)rotaryDialView:(RotaryDialView *)dialView didSelectDigit:(NSString *)digit {
     UIView *pv = self.passcodeView;
     if (!pv || digit.length == 0) return;
-    @try {
         if (self.isLegacyIOS6) {
             RLFeedDigitIOS6(pv, digit);
         } else {
             RLFeedDigitIOS7To10(pv, digit);
         }
-    } @catch (NSException *ex) {
-        // Guard against unexpected private selector mismatches across iOS versions.
-    }
 }
 @end
 
@@ -162,7 +158,6 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     CGFloat h = pv.bounds.size.height;
     if (w < 120.0 || h < 180.0) return;
 
-    @try {
         RLHideStandardKeypadButtonsInView(pv);
 
         RotaryDialView *dial = objc_getAssociatedObject(pv, &kRLDialViewKey);
@@ -202,9 +197,6 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
         dial.frame = CGRectMake(0.0, topMargin, w, availH);
         [pv bringSubviewToFront:dial];
         [dial setNeedsLayout];
-    } @catch (NSException *ex) {
-        // Never allow layout exceptions to crash SpringBoard into Safe Mode.
-    }
 }
 
 static void RLScheduleDeferredLayout(UIView *pv, BOOL isLegacyIOS6) {
