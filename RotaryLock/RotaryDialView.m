@@ -51,12 +51,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 }
 
 + (NSArray *)digitStrings {
-    static NSArray *digits = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        digits = @[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9", @"0"];
-    });
-    return digits;
+    return @[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9", @"0"];
 }
 
 + (CGFloat)clockwiseDeltaFromAngle:(CGFloat)startRad toAngle:(CGFloat)endRad {
