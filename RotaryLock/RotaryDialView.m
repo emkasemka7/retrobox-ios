@@ -187,11 +187,11 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
-    CGFloat side = floorf(MIN(w, h) * 0.80);
+    CGFloat side = floor(MIN(w, h) * 0.80);
     if (side < 120.0) {
         side = MIN(w, h);
     }
-    CGRect dialRect = CGRectMake(floorf((w - side) * 0.5), floorf((h - side) * 0.5), side, side);
+    CGRect dialRect = CGRectMake(floor((w - side) * 0.5), floor((h - side) * 0.5), side, side);
 
     if (self.usingImageAssets) {
         CGAffineTransform saved = self.wheelImageView.transform;
@@ -218,8 +218,8 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 
         for (NSInteger i = 0; i < 10; i++) {
             CGFloat rad = angles[i] * (CGFloat)(M_PI / 180.0);
-            CGFloat px = cx + cosf(rad) * ringR;
-            CGFloat py = cy + sinf(rad) * ringR;
+            CGFloat px = cx + cos(rad) * ringR;
+            CGFloat py = cy + sin(rad) * ringR;
             UILabel *lbl = (UILabel *)[self.fallbackNumbersView viewWithTag:500 + i];
             lbl.frame = CGRectMake(px - 16.0, py - 16.0, 32.0, 32.0);
             UIView *hole = [self.fallbackWheelView viewWithTag:600 + i];
@@ -266,18 +266,18 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 
     CGFloat dx = point.x - cx;
     CGFloat dy = point.y - cy;
-    CGFloat distRatio = hypotf(dx, dy) / radius;
+    CGFloat distRatio = hypot(dx, dy) / radius;
     if (distRatio < kMinHoleRadiusRatio || distRatio > kMaxHoleRadiusRatio) {
         return -1;
     }
 
-    CGFloat touchDeg = atan2f(dy, dx) * (CGFloat)(180.0 / M_PI);
+    CGFloat touchDeg = atan2(dy, dx) * (CGFloat)(180.0 / M_PI);
     const CGFloat *angles = [RotaryDialView digitAnglesDegrees];
     NSInteger bestIdx = -1;
     CGFloat bestDiff = 18.0;
 
     for (NSInteger i = 0; i < 10; i++) {
-        CGFloat diff = fabsf(touchDeg - angles[i]);
+        CGFloat diff = fabs((double)(touchDeg - angles[i]));
         if (diff > 180.0) diff = 360.0 - diff;
         if (diff < bestDiff) {
             bestDiff = diff;
@@ -289,7 +289,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 
 - (CGFloat)touchAngleAtPoint:(CGPoint)point {
     CGRect df = [self activeDialFrame];
-    return atan2f(point.y - CGRectGetMidY(df), point.x - CGRectGetMidX(df));
+    return atan2(point.y - CGRectGetMidY(df), point.x - CGRectGetMidX(df));
 }
 
 - (void)playClickFeedback {
