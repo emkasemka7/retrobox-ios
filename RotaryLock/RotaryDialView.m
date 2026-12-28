@@ -8,8 +8,8 @@ static NSString *const kRotaryAssetsDir = @"/Library/Application Support/RotaryL
 // Positioned over the lower-right sector between hole 1 (-46.5) and hole 0 (63.7).
 static const CGFloat kFingerStopAngleDeg = 32.0;
 // Trigger threshold: 58% of travel toward the stop OR within 18 degrees of the stop.
-static const CGFloat kTriggerFraction = 0.58;
-static const CGFloat kTriggerNearStopDeg = 18.0;
+static const CGFloat kTriggerFraction = 0.50;
+static const CGFloat kTriggerNearStopDeg = 30.0;
 // Generous radial band (fraction of dial radius) accepted as a finger-hole touch.
 static const CGFloat kMinHoleRadiusRatio = 0.36;
 static const CGFloat kMaxHoleRadiusRatio = 0.98;
@@ -26,6 +26,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.98;
 @property (nonatomic, assign) BOOL isDragging;
 @property (nonatomic, assign) NSInteger activeDigitIndex; // 0..9 corresponding to "1".."9","0"
 @property (nonatomic, assign) CGFloat startTouchAngle;
+@property (nonatomic, assign) CGFloat lastTouchAngle;
 @property (nonatomic, assign) CGFloat currentRotation;
 @property (nonatomic, assign) CGFloat maxRotationForActiveDigit;
 @property (nonatomic, assign) BOOL didFireClickForActive;
@@ -369,6 +370,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.98;
     self.activeDigitIndex = idx;
     self.didFireClickForActive = NO;
     self.startTouchAngle = [self touchAngleAtPoint:pt];
+    self.lastTouchAngle = self.startTouchAngle;
     self.currentRotation = 0.0;
 
     const CGFloat *angles = [RotaryDialView digitAnglesDegrees];
@@ -384,11 +386,16 @@ static const CGFloat kMaxHoleRadiusRatio = 0.98;
     CGPoint pt = [touch locationInView:self];
     CGFloat ang = [self touchAngleAtPoint:pt];
 
-    CGFloat cw = [RotaryDialView clockwiseDeltaFromAngle:self.startTouchAngle toAngle:ang];
-    if (cw > (CGFloat)(M_PI * 1.65)) {
+    CGFloat step = ang - self.lastTouchAngle;
+    while (step > (CGFloat)M_PI) step -= (CGFloat)(2.0 * M_PI);
+    while (step <= (CGFloat)(-M_PI)) step += (CGFloat)(2.0 * M_PI);
+    self.lastTouchAngle = ang;
+
+    CGFloat cw = self.currentRotation + step;
+    if (cw < 0.0) {
         cw = 0.0;
     }
-    if (cw > self.maxRotationForActiveDigit) {
+    if (cw >= self.maxRotationForActiveDigit) {
         cw = self.maxRotationForActiveDigit;
         if (!self.didFireClickForActive) {
             self.didFireClickForActive = YES;
