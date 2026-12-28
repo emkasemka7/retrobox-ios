@@ -5,18 +5,21 @@
 
 static NSString *const kRotaryAssetsDir = @"/Library/Application Support/RotaryLock";
 // Measured finger-stop angle in UIKit coordinates (0 deg = 3 o'clock, +90 deg = 6 o'clock)
-static const CGFloat kFingerStopAngleDeg = 26.0;
-// Trigger threshold: user must rotate at least 65% of the travel toward the finger stop
+// Positioned over the lower-right sector between hole 1 (-46.5) and hole 0 (63.7).
+static const CGFloat kFingerStopAngleDeg = 32.0;
+// Trigger threshold: user must rotate at least 65% of the travel toward the finger stop.
 static const CGFloat kTriggerFraction = 0.65;
-// Minimum radial band (fraction of dial radius) accepted as a hole touch
-static const CGFloat kMinHoleRadiusRatio = 0.44;
-static const CGFloat kMaxHoleRadiusRatio = 0.92;
+// Radial band (fraction of dial radius) accepted as a finger-hole touch.
+static const CGFloat kMinHoleRadiusRatio = 0.42;
+static const CGFloat kMaxHoleRadiusRatio = 0.94;
 
 @interface RotaryDialView ()
 @property (nonatomic, strong) UIImageView *numbersImageView;
 @property (nonatomic, strong) UIImageView *wheelImageView;
+@property (nonatomic, strong) UIImageView *stopperImageView;
 @property (nonatomic, strong) UIView *fallbackNumbersView;
 @property (nonatomic, strong) UIView *fallbackWheelView;
+@property (nonatomic, strong) UIView *fallbackStopperView;
 @property (nonatomic, assign) BOOL usingImageAssets;
 
 @property (nonatomic, assign) BOOL isDragging;
@@ -33,16 +36,16 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
 // measured directly from the 10 transparent holes in dial_wheel.png.
 + (const CGFloat *)digitAnglesDegrees {
     static const CGFloat kAngles[10] = {
-        -47.9,   // 1
-        -76.1,   // 2
-        -104.1,  // 3
-        -132.2,  // 4
-        -160.1,  // 5
-        172.3,   // 6
-        144.8,   // 7
-        117.4,   // 8
+        -46.5,   // 1
+        -75.6,   // 2
+        -104.7,  // 3
+        -133.7,  // 4
+        -162.0,  // 5
+        170.2,   // 6
+        143.2,   // 7
+        116.5,   // 8
         90.1,    // 9
-        62.7     // 0
+        63.7     // 0
     };
     return kAngles;
 }
@@ -80,33 +83,66 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
 }
 
 - (void)setupLayers {
-    NSString *wheelPath = [kRotaryAssetsDir stringByAppendingPathComponent:@"dial_wheel.png"];
     NSString *numbersPath = [kRotaryAssetsDir stringByAppendingPathComponent:@"dial_numbers.png"];
-    UIImage *wheelImg = [UIImage imageWithContentsOfFile:wheelPath];
-    UIImage *numbersImg = [UIImage imageWithContentsOfFile:numbersPath];
+    NSString *wheelPath   = [kRotaryAssetsDir stringByAppendingPathComponent:@"dial_wheel.png"];
+    NSString *stopperPath = [kRotaryAssetsDir stringByAppendingPathComponent:@"dial_stopper.png"];
 
-    if (wheelImg && numbersImg) {
+    UIImage *numbersImg = [UIImage imageWithContentsOfFile:numbersPath];
+    UIImage *wheelImg   = [UIImage imageWithContentsOfFile:wheelPath];
+    UIImage *stopperImg = [UIImage imageWithContentsOfFile:stopperPath];
+
+    if (numbersImg && wheelImg) {
         self.usingImageAssets = YES;
 
+        // Bottom layer: static molded white numbers baseplate (1-0)
         self.numbersImageView = [[UIImageView alloc] initWithImage:numbersImg];
         self.numbersImageView.contentMode = UIViewContentModeScaleAspectFit;
         self.numbersImageView.userInteractionEnabled = NO;
         [self addSubview:self.numbersImageView];
 
+        // Middle layer: brushed-metal rotating wheel with 10 transparent holes
         self.wheelImageView = [[UIImageView alloc] initWithImage:wheelImg];
         self.wheelImageView.contentMode = UIViewContentModeScaleAspectFit;
         self.wheelImageView.userInteractionEnabled = NO;
         [self addSubview:self.wheelImageView];
+
+        // Top layer: static metal finger stop bracket
+        if (stopperImg) {
+            self.stopperImageView = [[UIImageView alloc] initWithImage:stopperImg];
+            self.stopperImageView.contentMode = UIViewContentModeScaleAspectFit;
+            self.stopperImageView.userInteractionEnabled = NO;
+            [self addSubview:self.stopperImageView];
+        } else {
+            self.fallbackStopperView = [self createProgrammaticStopperView];
+            [self addSubview:self.fallbackStopperView];
+        }
     } else {
         self.usingImageAssets = NO;
         [self buildProgrammaticFallback];
     }
 }
 
+- (UIView *)createProgrammaticStopperView {
+    UIView *stop = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 72, 18)];
+    stop.userInteractionEnabled = NO;
+    stop.backgroundColor = [UIColor colorWithWhite:0.78 alpha:0.95];
+    stop.layer.cornerRadius = 6.0;
+    stop.layer.borderWidth = 1.5;
+    stop.layer.borderColor = [UIColor colorWithWhite:0.35 alpha:0.9].CGColor;
+    stop.layer.shadowColor = [UIColor blackColor].CGColor;
+    stop.layer.shadowOpacity = 0.45;
+    stop.layer.shadowOffset = CGSizeMake(0.0, 2.0);
+    stop.layer.shadowRadius = 3.0;
+    return stop;
+}
+
 - (void)buildProgrammaticFallback {
+    // Bottom layer: white circular baseplate with digits 1-0
     self.fallbackNumbersView = [[UIView alloc] initWithFrame:self.bounds];
     self.fallbackNumbersView.userInteractionEnabled = NO;
-    self.fallbackNumbersView.backgroundColor = [UIColor clearColor];
+    self.fallbackNumbersView.backgroundColor = [UIColor colorWithWhite:0.96 alpha:0.94];
+    self.fallbackNumbersView.layer.borderWidth = 2.0;
+    self.fallbackNumbersView.layer.borderColor = [UIColor colorWithWhite:0.75 alpha:0.85].CGColor;
     [self addSubview:self.fallbackNumbersView];
 
     NSArray *digits = [RotaryDialView digitStrings];
@@ -116,26 +152,31 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
         lbl.text = digits[i];
         lbl.textAlignment = NSTextAlignmentCenter;
         lbl.font = [UIFont boldSystemFontOfSize:22.0];
-        lbl.textColor = [UIColor whiteColor];
+        lbl.textColor = [UIColor colorWithWhite:0.15 alpha:1.0];
         lbl.backgroundColor = [UIColor clearColor];
         [self.fallbackNumbersView addSubview:lbl];
     }
 
+    // Middle layer: translucent metallic rotating wheel
     self.fallbackWheelView = [[UIView alloc] initWithFrame:self.bounds];
     self.fallbackWheelView.userInteractionEnabled = NO;
-    self.fallbackWheelView.backgroundColor = [UIColor colorWithWhite:0.78 alpha:0.28];
+    self.fallbackWheelView.backgroundColor = [UIColor colorWithWhite:0.76 alpha:0.32];
     self.fallbackWheelView.layer.borderWidth = 4.0;
-    self.fallbackWheelView.layer.borderColor = [UIColor colorWithWhite:0.92 alpha:0.85].CGColor;
+    self.fallbackWheelView.layer.borderColor = [UIColor colorWithWhite:0.90 alpha:0.90].CGColor;
     [self addSubview:self.fallbackWheelView];
 
     for (NSInteger i = 0; i < 10; i++) {
         UIView *hole = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 34, 34)];
         hole.tag = 600 + i;
-        hole.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.18];
+        hole.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.10];
         hole.layer.borderWidth = 2.0;
-        hole.layer.borderColor = [UIColor colorWithWhite:0.95 alpha:0.85].CGColor;
+        hole.layer.borderColor = [UIColor colorWithWhite:0.92 alpha:0.90].CGColor;
         [self.fallbackWheelView addSubview:hole];
     }
+
+    // Top layer: finger stop bracket
+    self.fallbackStopperView = [self createProgrammaticStopperView];
+    [self addSubview:self.fallbackStopperView];
 }
 
 - (UIView *)rotatingView {
@@ -147,19 +188,25 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
     CGFloat side = floorf(MIN(w, h) * 0.80);
-    if (side < 120.0) side = MIN(w, h);
+    if (side < 120.0) {
+        side = MIN(w, h);
+    }
     CGRect dialRect = CGRectMake(floorf((w - side) * 0.5), floorf((h - side) * 0.5), side, side);
 
     if (self.usingImageAssets) {
         CGAffineTransform saved = self.wheelImageView.transform;
         self.wheelImageView.transform = CGAffineTransformIdentity;
+
         self.numbersImageView.frame = dialRect;
         self.wheelImageView.frame = dialRect;
+
         self.wheelImageView.transform = saved;
     } else {
         CGAffineTransform saved = self.fallbackWheelView.transform;
         self.fallbackWheelView.transform = CGAffineTransformIdentity;
+
         self.fallbackNumbersView.frame = dialRect;
+        self.fallbackNumbersView.layer.cornerRadius = side * 0.5;
         self.fallbackWheelView.frame = dialRect;
         self.fallbackWheelView.layer.cornerRadius = side * 0.5;
 
@@ -180,6 +227,28 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
             hole.layer.cornerRadius = holeSize * 0.5;
         }
         self.fallbackWheelView.transform = saved;
+    }
+
+    // Position the static metal finger stop bracket in the lower-right sector
+    // around 4-5 o'clock just above hole 0.
+    if (self.stopperImageView && self.stopperImageView.image) {
+        CGSize imgSize = self.stopperImageView.image.size;
+        CGFloat aspect = (imgSize.width > 0.0) ? (imgSize.height / imgSize.width) : 0.75;
+        CGFloat stopW = side * 0.35;
+        CGFloat stopH = stopW * aspect;
+        CGFloat stopX = dialRect.origin.x + side * 0.62;
+        CGFloat stopY = dialRect.origin.y + side * 0.45;
+        self.stopperImageView.frame = CGRectMake(stopX, stopY, stopW, stopH);
+        [self bringSubviewToFront:self.stopperImageView];
+    } else if (self.fallbackStopperView) {
+        CGFloat stopW = side * 0.28;
+        CGFloat stopH = MAX(14.0, side * 0.06);
+        CGFloat stopX = dialRect.origin.x + side * 0.66;
+        CGFloat stopY = dialRect.origin.y + side * 0.58;
+        self.fallbackStopperView.transform = CGAffineTransformIdentity;
+        self.fallbackStopperView.frame = CGRectMake(stopX, stopY, stopW, stopH);
+        self.fallbackStopperView.transform = CGAffineTransformMakeRotation((CGFloat)(kFingerStopAngleDeg * M_PI / 180.0));
+        [self bringSubviewToFront:self.fallbackStopperView];
     }
 }
 
@@ -260,6 +329,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
     CGFloat ang = [self touchAngleAtPoint:pt];
 
     CGFloat cw = [RotaryDialView clockwiseDeltaFromAngle:self.startTouchAngle toAngle:ang];
+    // Prevent counter-clockwise wrap-around from jumping to max angle.
     if (cw > (CGFloat)(M_PI * 1.65)) {
         cw = 0.0;
     }
@@ -267,7 +337,12 @@ static const CGFloat kMaxHoleRadiusRatio = 0.92;
         cw = self.maxRotationForActiveDigit;
         if (!self.didFireClickForActive) {
             self.didFireClickForActive = YES;
-            if (self.soundEnabled) AudioServicesPlaySystemSound(1104);
+            if (self.soundEnabled) {
+                AudioServicesPlaySystemSound(1104);
+            }
+            if (self.hapticEnabled) {
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
+            }
         }
     }
 
