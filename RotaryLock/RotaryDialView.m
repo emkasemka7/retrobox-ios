@@ -7,11 +7,12 @@ static NSString *const kRotaryAssetsDir = @"/Library/Application Support/RotaryL
 // Measured finger-stop angle in UIKit coordinates (0 deg = 3 o'clock, +90 deg = 6 o'clock)
 // Positioned over the lower-right sector between hole 1 (-46.5) and hole 0 (63.7).
 static const CGFloat kFingerStopAngleDeg = 32.0;
-// Trigger threshold: user must rotate at least 65% of the travel toward the finger stop.
-static const CGFloat kTriggerFraction = 0.65;
-// Radial band (fraction of dial radius) accepted as a finger-hole touch.
-static const CGFloat kMinHoleRadiusRatio = 0.42;
-static const CGFloat kMaxHoleRadiusRatio = 0.94;
+// Trigger threshold: 58% of travel toward the stop OR within 18 degrees of the stop.
+static const CGFloat kTriggerFraction = 0.58;
+static const CGFloat kTriggerNearStopDeg = 18.0;
+// Generous radial band (fraction of dial radius) accepted as a finger-hole touch.
+static const CGFloat kMinHoleRadiusRatio = 0.36;
+static const CGFloat kMaxHoleRadiusRatio = 0.98;
 
 @interface RotaryDialView ()
 @property (nonatomic, strong) UIImageView *numbersImageView;
@@ -28,6 +29,10 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 @property (nonatomic, assign) CGFloat currentRotation;
 @property (nonatomic, assign) CGFloat maxRotationForActiveDigit;
 @property (nonatomic, assign) BOOL didFireClickForActive;
+
+@property (nonatomic, strong) NSMutableArray *disabledScrollViews;
+@property (nonatomic, strong) NSMutableArray *disabledScrollStates;
+@property (nonatomic, strong) NSMutableArray *disabledPanGestures;
 @end
 
 @implementation RotaryDialView
@@ -66,15 +71,74 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.opaque = NO;
+        self.userInteractionEnabled = YES;
         self.multipleTouchEnabled = NO;
         self.exclusiveTouch = YES;
         self.soundEnabled = YES;
         self.hapticEnabled = NO;
         self.activeDigitIndex = -1;
+        self.disabledScrollViews = [[NSMutableArray alloc] init];
+        self.disabledScrollStates = [[NSMutableArray alloc] init];
+        self.disabledPanGestures = [[NSMutableArray alloc] init];
 
         [self setupLayers];
     }
     return self;
+}
+
+- (void)dealloc {
+    [self restoreEnclosingScrolling];
+}
+
+- (void)willMoveToSuperview:(UIView *)newSuperview {
+    if (!newSuperview) {
+        [self restoreEnclosingScrolling];
+    }
+    [super willMoveToSuperview:newSuperview];
+}
+
+- (void)suppressEnclosingScrolling {
+    [self restoreEnclosingScrolling];
+    UIView *v = self.superview;
+    while (v) {
+        if ([v isKindOfClass:[UIScrollView class]]) {
+            UIScrollView *sv = (UIScrollView *)v;
+            [self.disabledScrollViews addObject:sv];
+            [self.disabledScrollStates addObject:@(sv.scrollEnabled)];
+            sv.scrollEnabled = NO;
+        }
+        NSArray *gestures = [v.gestureRecognizers copy];
+        for (UIGestureRecognizer *gr in gestures) {
+            if ([gr isKindOfClass:[UIPanGestureRecognizer class]] && gr.enabled) {
+                gr.enabled = NO;
+                [self.disabledPanGestures addObject:gr];
+            }
+        }
+        v = v.superview;
+    }
+}
+
+- (void)restoreEnclosingScrolling {
+    NSUInteger count = self.disabledScrollViews.count;
+    for (NSUInteger i = 0; i < count; i++) {
+        UIScrollView *sv = self.disabledScrollViews[i];
+        BOOL orig = (i < self.disabledScrollStates.count) ? [self.disabledScrollStates[i] boolValue] : YES;
+        sv.scrollEnabled = orig;
+    }
+    [self.disabledScrollViews removeAllObjects];
+    [self.disabledScrollStates removeAllObjects];
+
+    for (UIGestureRecognizer *gr in self.disabledPanGestures) {
+        gr.enabled = YES;
+    }
+    [self.disabledPanGestures removeAllObjects];
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if ([gestureRecognizer isKindOfClass:[UIPanGestureRecognizer class]]) {
+        return NO;
+    }
+    return YES;
 }
 
 - (void)setupLayers {
@@ -132,7 +196,6 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 }
 
 - (void)buildProgrammaticFallback {
-    // Bottom layer: white circular baseplate with digits 1-0
     self.fallbackNumbersView = [[UIView alloc] initWithFrame:self.bounds];
     self.fallbackNumbersView.userInteractionEnabled = NO;
     self.fallbackNumbersView.backgroundColor = [UIColor colorWithWhite:0.96 alpha:0.94];
@@ -152,7 +215,6 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
         [self.fallbackNumbersView addSubview:lbl];
     }
 
-    // Middle layer: translucent metallic rotating wheel
     self.fallbackWheelView = [[UIView alloc] initWithFrame:self.bounds];
     self.fallbackWheelView.userInteractionEnabled = NO;
     self.fallbackWheelView.backgroundColor = [UIColor colorWithWhite:0.76 alpha:0.32];
@@ -169,7 +231,6 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
         [self.fallbackWheelView addSubview:hole];
     }
 
-    // Top layer: finger stop bracket
     self.fallbackStopperView = [self createProgrammaticStopperView];
     [self addSubview:self.fallbackStopperView];
 }
@@ -182,7 +243,8 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
-    CGFloat side = floor(MIN(w, h) * 0.80);
+    // Fill 96% of the allocated dial frame (avoiding double-shrinking).
+    CGFloat side = floor(MIN(w, h) * 0.96);
     if (side < 120.0) {
         side = MIN(w, h);
     }
@@ -224,8 +286,6 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
         self.fallbackWheelView.transform = saved;
     }
 
-    // Position the static metal finger stop bracket in the lower-right sector
-    // around 4-5 o'clock just above hole 0.
     if (self.stopperImageView && self.stopperImageView.image) {
         CGSize imgSize = self.stopperImageView.image.size;
         CGFloat aspect = (imgSize.width > 0.0) ? (imgSize.height / imgSize.width) : 0.75;
@@ -269,7 +329,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     CGFloat touchDeg = atan2(dy, dx) * (CGFloat)(180.0 / M_PI);
     const CGFloat *angles = [RotaryDialView digitAnglesDegrees];
     NSInteger bestIdx = -1;
-    CGFloat bestDiff = 18.0;
+    CGFloat bestDiff = 22.0;
 
     for (NSInteger i = 0; i < 10; i++) {
         CGFloat diff = fabs((double)(touchDeg - angles[i]));
@@ -303,6 +363,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     NSInteger idx = [self digitIndexForPoint:pt];
     if (idx < 0) return;
 
+    [self suppressEnclosingScrolling];
     [[self rotatingView].layer removeAllAnimations];
     self.isDragging = YES;
     self.activeDigitIndex = idx;
@@ -324,7 +385,6 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     CGFloat ang = [self touchAngleAtPoint:pt];
 
     CGFloat cw = [RotaryDialView clockwiseDeltaFromAngle:self.startTouchAngle toAngle:ang];
-    // Prevent counter-clockwise wrap-around from jumping to max angle.
     if (cw > (CGFloat)(M_PI * 1.65)) {
         cw = 0.0;
     }
@@ -346,6 +406,7 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
 }
 
 - (void)finishDragShouldSelect:(BOOL)allowSelect {
+    [self restoreEnclosingScrolling];
     if (!self.isDragging) return;
     NSInteger idx = self.activeDigitIndex;
     CGFloat rot = self.currentRotation;
@@ -355,7 +416,9 @@ static const CGFloat kMaxHoleRadiusRatio = 0.94;
     self.activeDigitIndex = -1;
     self.currentRotation = 0.0;
 
-    if (allowSelect && idx >= 0 && idx < 10 && maxRot > 0.0 && rot >= (maxRot * kTriggerFraction)) {
+    CGFloat nearStopRad = (CGFloat)(kTriggerNearStopDeg * M_PI / 180.0);
+    BOOL reachedThreshold = (maxRot > 0.0) && (rot >= (maxRot * kTriggerFraction) || (maxRot - rot) <= nearStopRad);
+    if (allowSelect && idx >= 0 && idx < 10 && reachedThreshold) {
         NSString *digit = [RotaryDialView digitStrings][idx];
         [self playClickFeedback];
         if ([self.delegate respondsToSelector:@selector(rotaryDialView:didSelectDigit:)]) {
