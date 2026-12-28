@@ -32,6 +32,56 @@ static Ivar RLFindIvar(Class cls, const char *name) {
     return NULL;
 }
 
+static UIView *RLGetViewIvar(UIView *owner, const char *name) {
+    if (!owner || !name) return nil;
+    Ivar ivar = RLFindIvar([owner class], name);
+    if (!ivar) return nil;
+    id obj = object_getIvar(owner, ivar);
+    if ([obj isKindOfClass:[UIView class]]) {
+        return (UIView *)obj;
+    }
+    return nil;
+}
+
+static BOOL RLIsProtectedPasscodeSubview(UIView *v,
+                                         UIView *entryField,
+                                         UIView *statusTitleView,
+                                         UIView *cancelButton,
+                                         UIView *emergencyButton) {
+    if (!v) return YES;
+    if ([v isKindOfClass:[RotaryDialView class]]) return YES;
+    if ([v isKindOfClass:[UILabel class]]) return YES;
+    if (v == entryField || v == statusTitleView || v == cancelButton || v == emergencyButton) return YES;
+    return NO;
+}
+
+static void RLHideBackdropViewsInHierarchy(UIView *root,
+                                           UIView *entryField,
+                                           UIView *statusTitleView,
+                                           UIView *cancelButton,
+                                           UIView *emergencyButton) {
+    if (!root) return;
+    NSArray *subs = [root.subviews copy];
+    for (UIView *sub in subs) {
+        if (!sub) continue;
+        if (RLIsProtectedPasscodeSubview(sub, entryField, statusTitleView, cancelButton, emergencyButton)) {
+            continue;
+        }
+        NSString *cls = NSStringFromClass([sub class]) ?: @"";
+        if ([cls rangeOfString:@"_UIBackdropView"].location != NSNotFound ||
+            [cls rangeOfString:@"UIVisualEffectView"].location != NSNotFound ||
+            [cls rangeOfString:@"SBWallpaperEffectView"].location != NSNotFound ||
+            [cls rangeOfString:@"BlurView"].location != NSNotFound) {
+            sub.hidden = YES;
+            sub.alpha = 0.0;
+            continue;
+        }
+        if (sub.subviews.count > 0) {
+            RLHideBackdropViewsInHierarchy(sub, entryField, statusTitleView, cancelButton, emergencyButton);
+        }
+    }
+}
+
 static BOOL RLIsNumberPadView(UIView *v) {
     if (!v) return NO;
     NSString *cls = NSStringFromClass([v class]) ?: @"";
@@ -50,13 +100,8 @@ static BOOL RLIsNumberPadView(UIView *v) {
 
 static UIView *RLFindNumberPadInHierarchy(UIView *root) {
     if (!root) return nil;
-    Ivar padIvar = RLFindIvar([root class], "_numberPad");
-    if (padIvar) {
-        id pad = object_getIvar(root, padIvar);
-        if ([pad isKindOfClass:[UIView class]]) {
-            return (UIView *)pad;
-        }
-    }
+    UIView *pad = RLGetViewIvar(root, "_numberPad");
+    if (pad) return pad;
     NSArray *subs = [root.subviews copy];
     for (UIView *sub in subs) {
         if (!sub || [sub isKindOfClass:[RotaryDialView class]]) continue;
@@ -185,6 +230,27 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
     CGFloat h = pv.bounds.size.height;
     if (w < 120.0 || h < 180.0) return;
 
+    pv.backgroundColor = [UIColor clearColor];
+    pv.opaque = NO;
+
+    UIView *bgView = RLGetViewIvar(pv, "_backgroundView");
+    if (bgView) {
+        bgView.hidden = YES;
+        bgView.alpha = 0.0;
+    }
+    UIView *blurView = RLGetViewIvar(pv, "_blurView");
+    if (blurView) {
+        blurView.hidden = YES;
+        blurView.alpha = 0.0;
+    }
+
+    UIView *entryField = RLGetViewIvar(pv, "_entryField");
+    UIView *statusTitleView = RLGetViewIvar(pv, "_statusTitleView");
+    UIView *cancelButton = RLGetViewIvar(pv, "_cancelButton");
+    UIView *emergencyButton = RLGetViewIvar(pv, "_emergencyCallButton");
+
+    RLHideBackdropViewsInHierarchy(pv, entryField, statusTitleView, cancelButton, emergencyButton);
+
     UIView *numberPad = RLFindNumberPadInHierarchy(pv);
     if (numberPad && numberPad != pv) {
         numberPad.hidden = YES;
@@ -205,38 +271,65 @@ static void RLLayoutDialOnPasscodeView(UIView *pv, BOOL isLegacyIOS6) {
         [pv addSubview:dial];
     }
 
-    // Center the dial directly over the hidden number pad if its frame is valid,
-    // leaving top passcode indicator dots and bottom Cancel/Emergency buttons untouched.
-    CGRect targetFrame = CGRectZero;
-    if (numberPad && numberPad.superview &&
-        numberPad.bounds.size.width >= 120.0 && numberPad.bounds.size.height >= 120.0) {
-        CGRect padInPV = [pv convertRect:numberPad.bounds fromView:numberPad];
-        if (!CGRectIsEmpty(padInPV) && CGRectIntersectsRect(pv.bounds, padInPV)) {
-            targetFrame = padInPV;
+    // Size the rotary dial to fill available vertical space between _entryField (+16pt)
+    // and bottom Cancel/Emergency buttons (-16pt), falling back to safe ratios if not found.
+    BOOL hasTop = NO;
+    CGFloat topY = 0.0;
+    if (entryField && entryField.superview && !entryField.hidden && entryField.bounds.size.height > 0.0) {
+        CGRect entryInPV = [pv convertRect:entryField.bounds fromView:entryField];
+        if (!CGRectIsEmpty(entryInPV) && CGRectGetMaxY(entryInPV) > 0.0 && CGRectGetMaxY(entryInPV) < h * 0.65) {
+            topY = CGRectGetMaxY(entryInPV) + 16.0;
+            hasTop = YES;
         }
     }
-
-    if (CGRectIsEmpty(targetFrame)) {
-        CGFloat topMargin;
-        CGFloat bottomMargin;
+    if (!hasTop) {
         if (h < 420.0) {
-            topMargin = 58.0;
-            bottomMargin = 38.0;
+            topY = 58.0;
         } else if (h >= 740.0) {
-            topMargin = 152.0;
-            bottomMargin = 96.0;
+            topY = 152.0;
         } else if (h >= 650.0) {
-            topMargin = 138.0;
-            bottomMargin = 88.0;
+            topY = 138.0;
         } else {
-            topMargin = 104.0;
-            bottomMargin = 60.0;
+            topY = 104.0;
         }
-        CGFloat availH = MAX(140.0, h - topMargin - bottomMargin);
-        targetFrame = CGRectMake(0.0, topMargin, w, availH);
     }
 
-    dial.frame = targetFrame;
+    BOOL hasBottom = NO;
+    CGFloat bottomY = h;
+    if (cancelButton && cancelButton.superview && !cancelButton.hidden && cancelButton.bounds.size.height > 0.0) {
+        CGRect btnInPV = [pv convertRect:cancelButton.bounds fromView:cancelButton];
+        CGFloat minY = CGRectGetMinY(btnInPV);
+        if (!CGRectIsEmpty(btnInPV) && minY > h * 0.5 && minY <= h) {
+            bottomY = MIN(bottomY, minY - 16.0);
+            hasBottom = YES;
+        }
+    }
+    if (emergencyButton && emergencyButton.superview && !emergencyButton.hidden && emergencyButton.bounds.size.height > 0.0) {
+        CGRect btnInPV = [pv convertRect:emergencyButton.bounds fromView:emergencyButton];
+        CGFloat minY = CGRectGetMinY(btnInPV);
+        if (!CGRectIsEmpty(btnInPV) && minY > h * 0.5 && minY <= h) {
+            bottomY = MIN(bottomY, minY - 16.0);
+            hasBottom = YES;
+        }
+    }
+    if (!hasBottom) {
+        if (h < 420.0) {
+            bottomY = h - 38.0;
+        } else if (h >= 740.0) {
+            bottomY = h - 96.0;
+        } else if (h >= 650.0) {
+            bottomY = h - 88.0;
+        } else {
+            bottomY = h - 60.0;
+        }
+    }
+
+    CGFloat availH = MAX(140.0, bottomY - topY);
+    CGFloat dialSide = MIN(w * 0.90, availH * 0.95);
+    CGFloat dialX = floor((w - dialSide) * 0.5);
+    CGFloat dialY = floor(topY + (availH - dialSide) * 0.5);
+
+    dial.frame = CGRectMake(dialX, dialY, dialSide, dialSide);
     dial.hidden = NO;
     dial.alpha = 1.0;
     dial.userInteractionEnabled = YES;
@@ -298,6 +391,18 @@ static void RLScanForKeypadViews(UIView *root, Class keypadCls) {
     if (self.window) {
         RLScheduleDeferredLayout(self, NO);
     }
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if ([gestureRecognizer isKindOfClass:[UIPanGestureRecognizer class]]) {
+        RotaryDialView *dial = objc_getAssociatedObject(self, &kRLDialViewKey);
+        if (dial && !dial.hidden) {
+            CGPoint pt = [gestureRecognizer locationInView:self];
+            if (CGRectContainsPoint(dial.frame, pt)) {
+                return NO;
+            }
+        }
+    }
+    return %orig;
 }
 %end
 
