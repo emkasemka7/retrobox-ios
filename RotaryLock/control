@@ -1,6 +1,6 @@
 Package: com.retrobox.rotarylock
 Name: RotaryLock
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm
 Description: Brushed-metal rotary telephone dial lockscreen passcode tweak for iOS 6-10
 Maintainer: RetroBox iOS
