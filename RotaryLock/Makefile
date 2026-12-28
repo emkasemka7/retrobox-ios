@@ -6,7 +6,8 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = RotaryLock
 RotaryLock_FILES = Tweak.xm RotaryDialView.m
-RotaryLock_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+RotaryLock_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -fno-exceptions
+RotaryLock_CXXFLAGS = -fobjc-arc -Wno-deprecated-declarations -fno-exceptions
 ifeq ($(THEOS_CURRENT_ARCH),armv7)
 RotaryLock_CFLAGS += -mno-thumb
 endif
