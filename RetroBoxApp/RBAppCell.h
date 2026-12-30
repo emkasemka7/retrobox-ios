@@ -23,6 +23,7 @@
 @property (nonatomic, strong) UIImageView *glossView;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
+@property (nonatomic, strong) UILabel *metaLabel;
 @property (nonatomic, strong) UIImageView *badgeBgView;
 @property (nonatomic, strong) UILabel *badgeLabel;
 @property (nonatomic, copy) NSString *representedName;
@@ -30,5 +31,6 @@
 
 - (void)applyThemeIfNeeded;
 - (void)setBadgeText:(NSString *)text;
+- (void)setBadgeText:(NSString *)text installed:(BOOL)installed;
 
 @end
