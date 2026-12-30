@@ -13,10 +13,13 @@ extern NSString *const RBDownloadStateNotification;
 @property (nonatomic, readonly) float progress;
 @property (nonatomic, readonly) NSArray *queue;
 @property (nonatomic, readonly) NSArray *history;
+@property (nonatomic, readonly) NSArray *failedItems;
 
 - (void)startDownloadWithTitle:(NSString *)title urlString:(NSString *)urlString;
 - (void)enqueueDownloadWithTitle:(NSString *)title urlString:(NSString *)urlString isDeb:(BOOL)isDeb;
 - (void)enqueueBatchItems:(NSArray *)items;
 - (void)cancelCurrentDownload;
+- (void)retryFailedItemAtIndex:(NSUInteger)index;
+- (void)retryAllFailedItems;
 
 @end
