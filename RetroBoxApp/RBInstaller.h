@@ -5,6 +5,10 @@
 + (BOOL)installDebAtPath:(NSString *)debPath error:(NSError **)error;
 + (BOOL)runUICache;
 + (BOOL)respring;
++ (void)refreshInstalledAppsCache;
++ (NSSet *)installedBundleIDs;
++ (NSSet *)installedAppNames;
++ (NSString *)installedBundleIdForAppName:(NSString *)appName;
 + (BOOL)isAppInstalledWithName:(NSString *)appName bundleIdOut:(NSString **)bundleIdOut;
 + (BOOL)openAppWithBundleId:(NSString *)bundleId;
 
