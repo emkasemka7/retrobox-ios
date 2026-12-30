@@ -65,7 +65,7 @@
     self.previewCell.frame = CGRectMake(0, 24, w, rowH);
     self.previewCell.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.previewCell.selectionStyle = UITableViewCellSelectionStyleNone;
-    self.previewCell.titleLabel.text = @"RetroBox 1.3";
+    self.previewCell.titleLabel.text = @"RetroBox 1.4";
     self.previewCell.subtitleLabel.text = @"Классический каталог .ipa";
     [self.previewCell setBadgeText:@"ВЕРСИИ"];
     self.previewCell.iconView.image = [tm appIconPlaceholder];
