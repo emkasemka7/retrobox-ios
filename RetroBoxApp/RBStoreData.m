@@ -1,5 +1,8 @@
 #import "RBStoreData.h"
 
+NSString *const RBFavoritesDidChangeNotification = @"RBFavoritesDidChangeNotification";
+static NSString *const kRBFavoritesKey = @"RBFavoriteApps";
+
 static NSDictionary *RBAppEntry(NSString *name, NSString *dev, NSString *query) {
     return @{
         @"name": name,
@@ -31,8 +34,98 @@ static NSDictionary *RBAppEntry(NSString *name, NSString *dev, NSString *query) 
     return safe;
 }
 
++ (NSArray *)allUniqueAppsForChildMode:(BOOL)childMode {
+    NSArray *cols = [self collectionsForChildMode:childMode];
+    NSMutableArray *result = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    for (NSDictionary *col in cols) {
+        NSArray *apps = col[@"apps"];
+        for (NSDictionary *app in apps) {
+            NSString *name = app[@"name"];
+            NSString *key = name ? [name lowercaseString] : nil;
+            if (key.length > 0 && ![seen containsObject:key]) {
+                [seen addObject:key];
+                [result addObject:app];
+            }
+        }
+    }
+    return result;
+}
+
++ (NSArray *)allFavoriteAppNames {
+    NSArray *arr = [[NSUserDefaults standardUserDefaults] arrayForKey:kRBFavoritesKey];
+    return arr ? arr : @[];
+}
+
++ (BOOL)isFavoriteApp:(NSString *)appName {
+    if (appName.length == 0) return NO;
+    NSString *target = [appName lowercaseString];
+    for (NSString *saved in [self allFavoriteAppNames]) {
+        if ([[saved lowercaseString] isEqualToString:target]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (BOOL)toggleFavoriteApp:(NSString *)appName {
+    if (appName.length == 0) return NO;
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSMutableArray *list = [NSMutableArray arrayWithArray:[self allFavoriteAppNames]];
+    NSString *target = [appName lowercaseString];
+    NSInteger foundIdx = NSNotFound;
+    for (NSInteger i = 0; i < (NSInteger)list.count; i++) {
+        if ([[list[i] lowercaseString] isEqualToString:target]) {
+            foundIdx = i;
+            break;
+        }
+    }
+    BOOL isFav = NO;
+    if (foundIdx != NSNotFound) {
+        [list removeObjectAtIndex:foundIdx];
+        isFav = NO;
+    } else {
+        [list addObject:appName];
+        isFav = YES;
+    }
+    [ud setObject:list forKey:kRBFavoritesKey];
+    [ud synchronize];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RBFavoritesDidChangeNotification object:nil];
+    return isFav;
+}
+
 + (NSArray *)collections {
     return @[
+        @{
+            @"title": @"В дорогу детям (до 500 МБ)",
+            @"safeForKids": @(YES),
+            @"apps": @[
+                RBAppEntry(@"Cut the Rope", @"ZeptoLab", @"Cut the Rope"),
+                RBAppEntry(@"Where's My Water?", @"Disney", @"Wheres My Water"),
+                RBAppEntry(@"Bad Piggies", @"Rovio", @"Bad Piggies"),
+                RBAppEntry(@"Pudding Monsters", @"ZeptoLab", @"Pudding Monsters"),
+                RBAppEntry(@"Tiny Wings", @"Andreas Illiger", @"Tiny Wings"),
+                RBAppEntry(@"Toca Kitchen", @"Toca Boca", @"Toca Kitchen"),
+                RBAppEntry(@"Toca Doctor", @"Toca Boca", @"Toca Doctor"),
+                RBAppEntry(@"Sago Mini Forest Flyer", @"Sago Mini", @"Sago Mini Forest Flyer"),
+                RBAppEntry(@"Drawing Pad", @"Darren Murtha", @"Drawing Pad")
+            ]
+        },
+        @{
+            @"title": @"Хиты 2012 (классика)",
+            @"safeForKids": @(YES),
+            @"apps": @[
+                RBAppEntry(@"Angry Birds Classic", @"Rovio", @"Angry Birds"),
+                RBAppEntry(@"Cut the Rope", @"ZeptoLab", @"Cut the Rope"),
+                RBAppEntry(@"Doodle Jump", @"Lima Sky", @"Doodle Jump"),
+                RBAppEntry(@"Fruit Ninja", @"Halfbrick", @"Fruit Ninja"),
+                RBAppEntry(@"Jetpack Joyride", @"Halfbrick", @"Jetpack Joyride"),
+                RBAppEntry(@"Subway Surfers", @"Kiloo", @"Subway Surfers"),
+                RBAppEntry(@"Bad Piggies", @"Rovio", @"Bad Piggies"),
+                RBAppEntry(@"Tiny Wings", @"Andreas Illiger", @"Tiny Wings"),
+                RBAppEntry(@"Where's My Water?", @"Disney", @"Wheres My Water")
+            ]
+        },
         @{
             @"title": @"Детям: развивашки (без интернета)",
             @"safeForKids": @(YES),
