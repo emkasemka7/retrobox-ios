@@ -139,7 +139,14 @@
         self.subtitleLabel.numberOfLines = 1;
         self.subtitleLabel.opaque = YES;
         [self.contentView addSubview:self.subtitleLabel];
-
+        self.metaLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        self.metaLabel.font = [UIFont systemFontOfSize:9.5];
+        self.metaLabel.textAlignment = NSTextAlignmentCenter;
+        self.metaLabel.numberOfLines = 1;
+        self.metaLabel.opaque = YES;
+        self.metaLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self.contentView addSubview:self.metaLabel];
+        
         self.badgeBgView = [[UIImageView alloc] initWithFrame:CGRectZero];
         [self.contentView addSubview:self.badgeBgView];
 
@@ -157,8 +164,13 @@
 }
 
 - (void)setBadgeText:(NSString *)text {
+    [self setBadgeText:text installed:NO];
+}
+
+- (void)setBadgeText:(NSString *)text installed:(BOOL)installed {
     self.badgeLabel.text = text ?: @"ВЕРСИИ";
-    self.badgeBgView.image = [[RBThemeManager sharedManager] versionsButtonImage];
+    RBThemeManager *tm = [RBThemeManager sharedManager];
+    self.badgeBgView.image = installed ? [tm openButtonImage] : [tm versionsButtonImage];
 }
 
 - (void)applyThemeIfNeeded {
@@ -172,6 +184,8 @@
     self.subtitleLabel.backgroundColor = bg;
     self.titleLabel.textColor = [tm primaryTextColor];
     self.subtitleLabel.textColor = [tm secondaryTextColor];
+    self.metaLabel.backgroundColor = bg;
+    self.metaLabel.textColor = [tm accentUIColor];
     self.badgeBgView.image = [tm versionsButtonImage];
     self.iconView.layer.cornerRadius = [tm cornerRadiusForIconSize:60.0];
     if (tm.iconGlossEnabled) {
@@ -189,15 +203,16 @@
     self.cardBgView.frame = self.contentView.bounds;
 
     CGFloat iconSz = MIN(60.0, w - 34.0);
-    self.iconView.frame = CGRectMake(floorf((w - iconSz) * 0.5), 14.0, iconSz, iconSz);
+    self.iconView.frame = CGRectMake(floorf((w - iconSz) * 0.5), 12.0, iconSz, iconSz);
     self.glossView.frame = self.iconView.bounds;
 
-    self.titleLabel.frame = CGRectMake(10.0, 14.0 + iconSz + 6.0, w - 20.0, 18.0);
-    self.subtitleLabel.frame = CGRectMake(10.0, 14.0 + iconSz + 24.0, w - 20.0, 15.0);
+    self.titleLabel.frame = CGRectMake(10.0, 12.0 + iconSz + 5.0, w - 20.0, 17.0);
+    self.subtitleLabel.frame = CGRectMake(10.0, 12.0 + iconSz + 22.0, w - 20.0, 14.0);
+    self.metaLabel.frame = CGRectMake(6.0, 12.0 + iconSz + 37.0, w - 12.0, 14.0);
 
-    CGFloat bw = MIN(88.0, w - 28.0);
+    CGFloat bw = MIN(88.0, w - 24.0);
     CGFloat bh = 24.0;
-    self.badgeBgView.frame = CGRectMake(floorf((w - bw) * 0.5), h - bh - 12.0, bw, bh);
+    self.badgeBgView.frame = CGRectMake(floorf((w - bw) * 0.5), h - bh - 10.0, bw, bh);
     self.badgeLabel.frame = self.badgeBgView.frame;
 }
 
