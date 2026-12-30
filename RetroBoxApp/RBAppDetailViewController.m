@@ -3,6 +3,7 @@
 #import "RBDownloadManager.h"
 #import "RBInstaller.h"
 #import "RBThemeManager.h"
+#import "RBStoreData.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface RBAppDetailViewController () <UIAlertViewDelegate>
@@ -37,6 +38,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = self.appInfo[@"name"] ?: @"Приложение";
+[self updateFavoriteButton];
     NSString *bid = nil;
     if ([RBInstaller isAppInstalledWithName:self.appInfo[@"name"] bundleIdOut:&bid]) {
         self.installedBundleId = bid;
@@ -48,6 +50,24 @@
                                                object:nil];
     [self applyTheme];
     [self loadData];
+}
+
+- (void)updateFavoriteButton {
+    NSString *name = self.appInfo[@"name"];
+    BOOL fav = [RBStoreData isFavoriteApp:name];
+    UIBarButtonItem *item = [[UIBarButtonItem alloc]
+        initWithTitle:(fav ? @"★" : @"☆")
+                style:UIBarButtonItemStylePlain
+               target:self
+               action:@selector(toggleFavoriteTap)];
+    self.navigationItem.rightBarButtonItem = item;
+}
+
+- (void)toggleFavoriteTap {
+    NSString *name = self.appInfo[@"name"];
+    if (name.length == 0) return;
+    [RBStoreData toggleFavoriteApp:name];
+    [self updateFavoriteButton];
 }
 
 - (void)dealloc {
