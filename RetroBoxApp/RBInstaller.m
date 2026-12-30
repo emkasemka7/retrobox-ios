@@ -122,40 +122,31 @@ static NSDictionary *gRBNameToBundleID = nil;
             if (bid.length > 0) map[loc] = bid;
         }
     }
-    @synchronized(self) {
         gRBInstalledBundleIDs = [bids copy];
         gRBInstalledAppNames = [names copy];
         gRBNameToBundleID = [map copy];
-    }
 }
 
 + (NSSet *)installedBundleIDs {
-    @synchronized(self) {
         if (!gRBInstalledBundleIDs) {
             [self refreshInstalledAppsCache];
         }
         return gRBInstalledBundleIDs ?: [NSSet set];
-    }
 }
 
 + (NSSet *)installedAppNames {
-    @synchronized(self) {
         if (!gRBInstalledAppNames) {
             [self refreshInstalledAppsCache];
         }
         return gRBInstalledAppNames ?: [NSSet set];
-    }
 }
 
 + (NSString *)installedBundleIdForAppName:(NSString *)appName {
     if (appName.length == 0) return nil;
-    NSDictionary *map = nil;
-    @synchronized(self) {
         if (!gRBNameToBundleID) {
             [self refreshInstalledAppsCache];
         }
-        map = gRBNameToBundleID;
-    }
+        NSDictionary *map = gRBNameToBundleID;
     NSString *target = [appName lowercaseString];
     NSString *exact = map[target];
     if (exact.length > 0) return exact;
