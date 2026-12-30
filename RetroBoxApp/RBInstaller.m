@@ -100,22 +100,80 @@ typedef int (*MobileInstallationInstallFunc)(
     return [self helperRespring];
 }
 
-+ (BOOL)isAppInstalledWithName:(NSString *)appName bundleIdOut:(NSString **)bundleIdOut {
-    if (appName.length == 0) return NO;
+static NSSet *gRBInstalledBundleIDs = nil;
+static NSSet *gRBInstalledAppNames = nil;
+static NSDictionary *gRBNameToBundleID = nil;
+
++ (void)refreshInstalledAppsCache {
     Class cls = NSClassFromString(@"LSApplicationWorkspace");
-    if (!cls || ![cls respondsToSelector:@selector(defaultWorkspace)]) return NO;
+    if (!cls || ![cls respondsToSelector:@selector(defaultWorkspace)]) return;
     id ws = [cls defaultWorkspace];
-    if (![ws respondsToSelector:@selector(allInstalledApplications)]) return NO;
+    if (!ws || ![ws respondsToSelector:@selector(allInstalledApplications)]) return;
     NSArray *apps = [ws allInstalledApplications];
-    NSString *target = [appName lowercaseString];
+    NSMutableSet *bids = [NSMutableSet setWithCapacity:apps.count];
+    NSMutableSet *names = [NSMutableSet setWithCapacity:apps.count];
+    NSMutableDictionary *map = [NSMutableDictionary dictionaryWithCapacity:apps.count];
     for (id proxy in apps) {
+        NSString *bid = [proxy respondsToSelector:@selector(applicationIdentifier)] ? [proxy applicationIdentifier] : nil;
         NSString *loc = [proxy respondsToSelector:@selector(localizedName)] ? [[proxy localizedName] lowercaseString] : nil;
-        if (loc && ([loc isEqualToString:target] || ([target length] >= 4 && [loc rangeOfString:target].location != NSNotFound))) {
-            if (bundleIdOut && [proxy respondsToSelector:@selector(applicationIdentifier)]) {
-                *bundleIdOut = [proxy applicationIdentifier];
-            }
-            return YES;
+        if (bid.length > 0) [bids addObject:bid];
+        if (loc.length > 0) {
+            [names addObject:loc];
+            if (bid.length > 0) map[loc] = bid;
         }
+    }
+    @synchronized(self) {
+        gRBInstalledBundleIDs = [bids copy];
+        gRBInstalledAppNames = [names copy];
+        gRBNameToBundleID = [map copy];
+    }
+}
+
++ (NSSet *)installedBundleIDs {
+    @synchronized(self) {
+        if (!gRBInstalledBundleIDs) {
+            [self refreshInstalledAppsCache];
+        }
+        return gRBInstalledBundleIDs ?: [NSSet set];
+    }
+}
+
++ (NSSet *)installedAppNames {
+    @synchronized(self) {
+        if (!gRBInstalledAppNames) {
+            [self refreshInstalledAppsCache];
+        }
+        return gRBInstalledAppNames ?: [NSSet set];
+    }
+}
+
++ (NSString *)installedBundleIdForAppName:(NSString *)appName {
+    if (appName.length == 0) return nil;
+    NSDictionary *map = nil;
+    @synchronized(self) {
+        if (!gRBNameToBundleID) {
+            [self refreshInstalledAppsCache];
+        }
+        map = gRBNameToBundleID;
+    }
+    NSString *target = [appName lowercaseString];
+    NSString *exact = map[target];
+    if (exact.length > 0) return exact;
+    if (target.length >= 4) {
+        for (NSString *loc in map) {
+            if ([loc rangeOfString:target].location != NSNotFound) {
+                return map[loc];
+            }
+        }
+    }
+    return nil;
+}
+
++ (BOOL)isAppInstalledWithName:(NSString *)appName bundleIdOut:(NSString **)bundleIdOut {
+    NSString *bid = [self installedBundleIdForAppName:appName];
+    if (bid.length > 0) {
+        if (bundleIdOut) *bundleIdOut = bid;
+        return YES;
     }
     return NO;
 }
