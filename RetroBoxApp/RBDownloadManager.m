@@ -16,6 +16,8 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
 @property (nonatomic, assign) CFTimeInterval lastProgressPost;
 @property (nonatomic, strong) NSMutableArray *queueMutable;
 @property (nonatomic, strong) NSMutableArray *historyMutable;
+@property (nonatomic, strong) NSMutableArray *failedMutable;
+@property (nonatomic, strong) NSString *currentURLString;
 @property (nonatomic, readwrite) BOOL isBusy;
 @property (nonatomic, readwrite) NSString *currentTitle;
 @property (nonatomic, readwrite) NSString *currentStatus;
@@ -38,6 +40,7 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
     if (self) {
         _queueMutable = [NSMutableArray array];
         _historyMutable = [NSMutableArray array];
+        _failedMutable = [NSMutableArray array];
     }
     return self;
 }
@@ -48,6 +51,10 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
 
 - (NSArray *)history {
     return [self.historyMutable copy];
+}
+
+- (NSArray *)failedItems {
+    return [self.failedMutable copy];
 }
 
 - (void)notifyState {
@@ -109,6 +116,7 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
 
     NSDictionary *next = self.queueMutable[0];
     [self.queueMutable removeObjectAtIndex:0];
+    self.currentURLString = next[@"url"];
 
     NSURL *url = [NSURL URLWithString:next[@"url"]];
     if (!url) {
@@ -196,6 +204,7 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
 
     NSString *path = [self.localPath copy];
     NSString *title = [self.currentTitle copy];
+    NSString *urlStr = [self.currentURLString copy];
     BOOL isDeb = self.currentIsDeb;
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -212,6 +221,26 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
                 @"title": title ?: @"Файл",
                 @"status": resText
             } atIndex:0];
+            if (urlStr.length > 0) {
+                NSInteger existingIdx = NSNotFound;
+                for (NSUInteger i = 0; i < self.failedMutable.count; i++) {
+                    if ([self.failedMutable[i][@"url"] isEqualToString:urlStr]) {
+                        existingIdx = (NSInteger)i;
+                        break;
+                    }
+                }
+                if (existingIdx != NSNotFound) {
+                    [self.failedMutable removeObjectAtIndex:(NSUInteger)existingIdx];
+                }
+                if (!ok) {
+                    [self.failedMutable insertObject:@{
+                        @"title": title ?: @"Файл",
+                        @"url": urlStr,
+                        @"isDeb": @(isDeb),
+                        @"status": resText
+                    } atIndex:0];
+                }
+            }
             self.currentStatus = resText;
 
             BOOL hasMore = (self.queueMutable.count > 0);
@@ -250,8 +279,42 @@ NSString *const RBDownloadStateNotification    = @"RBDownloadStateNotification";
         @"title": self.currentTitle ?: @"Файл",
         @"status": self.currentStatus
     } atIndex:0];
+    if (self.currentURLString.length > 0) {
+        NSInteger existingIdx = NSNotFound;
+        for (NSUInteger i = 0; i < self.failedMutable.count; i++) {
+            if ([self.failedMutable[i][@"url"] isEqualToString:self.currentURLString]) {
+                existingIdx = (NSInteger)i;
+                break;
+            }
+        }
+        if (existingIdx != NSNotFound) {
+            [self.failedMutable removeObjectAtIndex:(NSUInteger)existingIdx];
+        }
+        [self.failedMutable insertObject:@{
+            @"title": self.currentTitle ?: @"Файл",
+            @"url": self.currentURLString,
+            @"isDeb": @(self.currentIsDeb),
+            @"status": self.currentStatus
+        } atIndex:0];
+    }
     [self notifyState];
     [self startNextIfNeeded];
+}
+
+- (void)retryFailedItemAtIndex:(NSUInteger)index {
+    if (index >= self.failedMutable.count) return;
+    NSDictionary *item = self.failedMutable[index];
+    [self.failedMutable removeObjectAtIndex:index];
+    [self enqueueDownloadWithTitle:item[@"title"] urlString:item[@"url"] isDeb:[item[@"isDeb"] boolValue]];
+}
+
+- (void)retryAllFailedItems {
+    if (self.failedMutable.count == 0) return;
+    NSArray *copy = [self.failedMutable copy];
+    [self.failedMutable removeAllObjects];
+    for (NSDictionary *item in copy) {
+        [self enqueueDownloadWithTitle:item[@"title"] urlString:item[@"url"] isDeb:[item[@"isDeb"] boolValue]];
+    }
 }
 
 @end
